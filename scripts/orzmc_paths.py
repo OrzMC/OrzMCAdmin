@@ -271,22 +271,33 @@ except Exception:
 
 
 # ---------------------------------------------------------------- docker CLI 入口
-# 为什么：本机（DOCKER_BACKEND=wsl）**没有 Windows 版 docker.exe**（Docker Desktop
-# 的 CLI 已不在 PATH 上，`/c/Program Files/Docker/Docker/resources/bin` 是空壳）。
-# 任何脚本直接 subprocess.run(["docker", ...]) 都会 FileNotFoundError，于是容器检查
-# 集体假红（2026-11-23 caddy-cert-watch 就因此每天报「容器查不到」）。
-# 统一走这个函数：有本地 CLI 就用，没有就 `wsl -e docker`（WSL 原生 CLI 连同一个 dockerd）。
+# 为什么：本机（DOCKER_BACKEND=wsl）的 dockerd 跑在 WSL 里，而 Windows 侧可能装着
+# 一个连不上 npipe 的 docker.exe（例如 C:/ProgramData/docker-cli/docker）。只按“在不在
+# PATH 上”选入口会踩两个坑：早期是 FileNotFoundError，后来是 npipe 连不上 —— 都表现为
+# 「容器查不到」的假红。所以这里**探测可用性**而不是存在性：谁 `docker info` 能成功就用
+# 谁，本机 CLI 不行就退回 `wsl -e docker`。
 _DOCKER_ARGV: list[str] | None = None
+
+
+def _docker_ok(argv: list[str]) -> bool:
+    import shutil, subprocess
+    if not shutil.which(argv[0]):
+        return False
+    try:
+        p = subprocess.run(argv + ["info", "--format", "{{.ServerVersion}}"],
+                           capture_output=True, timeout=20)
+        return p.returncode == 0
+    except Exception:
+        return False
 
 
 def docker_argv() -> list[str]:
     global _DOCKER_ARGV
     if _DOCKER_ARGV is None:
-        import shutil
-        if shutil.which("docker"):
+        if _docker_ok(["docker"]):
             _DOCKER_ARGV = ["docker"]
-        elif os.name == "nt" and shutil.which("wsl"):
+        elif os.name == "nt" and _docker_ok(["wsl", "-e", "docker"]):
             _DOCKER_ARGV = ["wsl", "-e", "docker"]
         else:
-            _DOCKER_ARGV = ["docker"]  # 让调用方拿到原始 FileNotFoundError，便于归因
+            _DOCKER_ARGV = ["docker"]  # 都不可用时让调用方拿到原始错误，便于归因
     return list(_DOCKER_ARGV)
