@@ -1,7 +1,7 @@
 ---
 name: orzmc
 description: "MC 运维唯一入口：三端服务器运维、升级、巡检与基岩支持。"
-version: 2.7.17
+version: 2.7.18
 author: Hermes Agent
 tags: [minecraft, papermc, server, maintenance, upgrade, plugin, exaroton, mcsm, luckperms, testing]
 platforms: [macos, linux, windows]
@@ -143,6 +143,7 @@ required_commands: [java, curl, tar]
 
 | 版本 | 日期 | 变更 |
 |:--|:--|:--|
+| 2.7.18 | 2026-12-04 | **证书哨兵误报归因 + 期望集合去硬编码**：① `caddy-cert-watch` 把期望子域硬编码成 `{dev,mcs,easybot,music}.{SERVER_NAME}.cn`，`music` 路由下线（OrzMusic 迁 ECS、证书已删）后每天误报「没有找到证书文件」，且一直漏检 `webmc` —— 改为从 `$DATA_ROOT/.env` 的 `SITE_ROUTES` 推导（Caddyfile 的生成源），兜底集合去 music 补 webmc；② 连带暴露 `docker_argv()` 旧逻辑「PATH 上有 docker 就用」：Windows 侧存在连不上 npipe 的 `docker.exe` 时容器检查必假红，改为 `docker info` 可用性探测、自动退回 `wsl -e docker`；③ 通用规则：**哨兵的「期望集合」必须来自配置真源，不得写死具体子域** |
 | 2.7.17 | 2026-11-23 | **补发两处未落仓的经验 + 归因纪律**：① 索引行（上游 issue）改成「**查重必须 `--state all` + 中英关键词两侧搜**；已有跟踪位就**追评而非新开**；追评要带量化基线并**显式撤回被推翻的假设**」；② 硬前提 4 重排并把 docker CLI 缺失升级为通用规则 —— **脚本报「X 查不到/不存在/未部署」时先证明调用本身成功（打印 rc + stderr 前 160 字）**，因为 `FileNotFoundError`、`No such container` 与「确实没有」在旧代码里长一样；**验收 = 用 cron 真正调用的那一份跑出空输出**（宿主 `scripts/X.py` 与技能 `scripts/X.py` 是两份）；③ `references/upstream-issue-filing.md` 新增 §4 追评写法五条（窗口与版本、双平台对照表、撤回原假设、带量化收益的改进项、排除项须自证） |
 | 2.7.16 | 2026-11-23 | **IM 入站断流定为已知缺陷 + 子模块 `M plugin` 去噪**：① `references/easybot-gateway.md` 新增段 —— builtin IM 建连后 100~130s 必入站断流，附 57 分钟基线表（QQ 12 次/中位 129s/静默 123.6s，飞书 18 次/中位 96s/静默 270~360s、入站 0 帧），并钉死四条已排除项（非 TUN/Clash、非读线程死、非凭据冲突、出站全程正常 → 断流期 IM 命令真丢）与「看门狗 tick 30s」口径，指向上游 `OrzMC/OrzMCPlugin#616`；② `references/plugin-fork-upstream-pr.md` 新增 §7 —— `M plugin` 是「本地在 develop、主仓记 main」的正常开发态，判定命令 + 老板决策「保持 develop 检出、等里程碑再 bump」，避免下次误 `--detach` 对齐把构建悄悄换成旧插件 |
 | 2.7.15 | 2026-11-23 | **面板删实例的姿势与副作用入档**：`references/mcsm-backend.md` 新增「实例删除」段 —— `DELETE /api/instance`（body `{uuids,deleteFile:true}`）一条命令批量删、普通 apikey 即 200；删前用「`nickname=Undefined` + `InstanceData` 0 文件」自证空壳并备份配置；⚠️ 实测副作用：删 5 个空壳后 **PaperMC/Velocity 容器在 1-2 分钟内被面板重建（StartedAt 变化、玩家瞬断）**，daemon 日志只有启动成功、无停止记录，机制未确认 → 删实例必须安排在无人时段并复查三实例 `StartedAt` |
