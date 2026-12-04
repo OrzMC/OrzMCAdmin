@@ -18,12 +18,34 @@ except Exception:
     pass
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from orzmc_paths import docker_argv  # noqa: E402  本机无 Windows docker.exe → 自动退回 wsl -e docker
+from orzmc_paths import DATA_ROOT, docker_argv  # noqa: E402  本机无 Windows docker.exe / npipe 不通 → 自动退回 wsl -e docker
 
 DOCKER = docker_argv()
 DATA = pathlib.Path(r"E:/orzmc/caddy/data/caddy/certificates")
-EXPECTED = {"dev.{SERVER_NAME}.cn", "mcs.{SERVER_NAME}.cn", "easybot.{SERVER_NAME}.cn", "music.{SERVER_NAME}.cn"}
 MIN_DAYS = 21
+# 兜底：.env 缺失/不可解析时使用（不要写死具体子域，路由会变 —— 例如 OrzMusic 迁走后
+# music 子域已下线，硬编码会让哨兵每天误报「没有找到证书文件」）
+FALLBACK_EXPECTED = {"dev.{SERVER_NAME}.cn", "mcs.{SERVER_NAME}.cn", "easybot.{SERVER_NAME}.cn", "webmc.{SERVER_NAME}.cn"}
+
+
+def expected_domains() -> set:
+    """期望域名以 .env 的 SITE_ROUTES 为准 —— Caddyfile 由它生成，硬编码会随路由变更误报。"""
+    try:
+        for line in (DATA_ROOT / ".env").read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line.startswith("SITE_ROUTES="):
+                continue
+            raw = line.split("=", 1)[1].strip().strip('"').strip("'")
+            hosts = {seg.split("=", 1)[0].strip() for seg in raw.split(";") if "=" in seg}
+            hosts.discard("")
+            if hosts:
+                return hosts
+    except Exception:
+        pass
+    return set(FALLBACK_EXPECTED)
+
+
+EXPECTED = expected_domains()
 problems, rows = [], []
 
 def sh(cmd, timeout=30):
@@ -55,7 +77,7 @@ for crt in certs:
     if exp is None:
         problems.append(f"{domain}: 无法读取到期时间（{err}）")
         continue
-    days = (exp - datetime.datetime.utcnow()).total_seconds() / 86400
+    days = (exp - datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)).total_seconds() / 86400
     rows.append(f"{domain}: 剩 {days:.0f} 天（{exp:%Y-%m-%d}）")
     if days < 0:
         problems.append(f"{domain}: 证书已过期 {-days:.0f} 天")
