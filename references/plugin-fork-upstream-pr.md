@@ -103,3 +103,28 @@ gh release download v<ver> -R <up> -p "*.jar" --clobber -D /tmp/<x>
 - 发布版**已含**修复 → 只换 jar，数据层照第 8 节分界线处理。
 - 无论哪条，**真机冒烟要先问老板要不要现在做**（换 jar 需 `stop → open`，测试服约 1~2 分钟停机）；静态核验只能证明「代码在里面」，不能证明「跑起来没问题」。
 
+## 9.1 换官版前的「零迁移」取证与 Folia 冒烟
+
+- **双 jar 资源逐字节对比**（确认配置/数据零迁移）：`zipfile` 读新旧两个 jar 的 `config.yml`/`shop.yml`/`messages/*`/`shop/**`，**先 `.replace("\r","")` 归一化再比**——两边 CRLF/LF 不同会让 `config.yml` 报 DIFF，看着像改了结构其实一模一样。结论写「资源文件归一化后逐字节相同 → 配置数据零迁移，仅新增 `<new>.yml>`」。
+- **新文件的生成时机**：`sellwands.yml` 这类「默认配置」首启生成，而 `sellwand-usage.yml` 这类「运行时记录」只有真用过功能才出现——首启后没看到它**不是故障**，别当线索追。
+- **Folia 必须真机起一遍**：`plugin.yml` 写 `folia-supported: true` 不代表每个代码路径都在 Folia 上安全。典型崩法：上游修复里图省事调 `plugin.getServer().getScheduler().runTask(...)`，Folia 的 `CraftScheduler` 直接抛 `UnsupportedOperationException` → `Failed to enable EzShops component` → **整插件被禁**（Paper 上完全正常，静态核验/单测都看不出来）。看堆栈里有没有 `CraftScheduler.handle` 就能下手：\n  - 临时规避：找那行调用所在功能的 config 开关（如 `teams-integration.enabled: false`）关掉，走 early return 避开调度器调用；\n  - 根治：提 issue（见 §4），等官方把调度换成 `SchedulerAdapter`/`getGlobalRegionScheduler()`。\n  - 上游发布修复版后，**把 workaround 改回 true 再重启验证一次**——否则「修好了」只是猜的。Folia 侧日志线程名变成 `Folia Region Scheduler Thread #0` 才证明真的走了区域调度。
+
+## 10. 退役落地：删 fork、摘子模块、清现场
+
+代码全被上游吸收、决定跟官方 Release 之后，**清理是独立的一步，别只换 jar**：
+
+1. **fork/子模块在被别的仓库引用时不能直接消失**——`OrzMC/tools/<Plugin>` 是 monorepo 的 gitlink，fork 一删 `git submodule update` 就失败，`verify`（CI 硬校验 `.gitmodules` 每个子模块都在 `AGENTS.md` §4 登记表里）也红。摘除走 PR，一次改三处：
+   - `.gitmodules` 删掉该 `[submodule ...]` 块；
+   - `git add .gitmodules` **先暂存**，再 `git rm --cached tools/<Plugin>`——顺序反了报 `please stage your changes to .gitmodules or stash them to proceed`；
+   - `AGENTS.md` 登记表删对应行；
+   - 本地 `rm -rf tools/<Plugin> .git/modules/tools/<Plugin>`（`.git/modules` 那份常被漏，删完再 `ls` 验一次）。
+2. **fork 仓库本身**：`gh repo delete` 需要 `delete_repo` scope，普通 token 会 `HTTP 403: Must have admin rights` → 退一步 `gh repo archive <owner>/<repo> --yes`（只需 admin），告知用户「已归档；要真删得 `gh auth refresh -h github.com -s delete_repo` 后我再执行」。
+3. **别漏掉引用该 fork 的其它子模块**：`grep -rIl "<owner>/<repo>" E:/dev --exclude-dir=.git` 扫全部本地仓——常见是组织主页 `profile`（`OrzMC/.github`）的插件表链接。改它要：子模块自己的 PR → 然后在 monorepo 再提一条只 `git add profile` 的指针 bump PR，否则主仓 `git status` 永远显示 `M profile`。
+4. **历史文档不要改**：`RELEASES.md` 里的旧 SHA 记录是已发版快照，改了等于篡改历史，留着。
+5. **技能文档要一起收口**：把自建/子模块构建文档标题改「已退役」并在路径行标注已移除；结论文档写清「fork 已删 / 已归档」。改的是本机真源 → 走 §11 发布流才进得去 `OrzMCAdmin` 与 monorepo 子模块。
+6. **本机临时物清理**：`E:/tmp` 下的 worktree、下载的 jar 目录、备份目录、为构建下载的 Maven 一起删；`rm -rf` 报 `Device or resource busy` 是因为当前 shell cwd 在里面——`cd /` 再删。
+
+## 11. 技能改动的发布流
+
+改完本机技能真源后走 `orzmc_publish.sh --merge` 发布（前置：两个克隆都在 main；会把技能 PR 合并 + 打 tag + bump 主仓指针），细节与失败恢复看 `skill-publish-flow.md`。发布后两个克隆各 `git pull --ff-only` 再回读 `version:` 与 `.agents/skills/orzmc` 的 gitlink。
+
