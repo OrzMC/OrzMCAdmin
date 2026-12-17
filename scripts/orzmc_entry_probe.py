@@ -325,12 +325,11 @@ def main() -> int:
         for label, uuid, port in INSTANCES:
             state = states.get(label, "未知")
             if state != "running":
-                # 后端容器没起 → RCON 必然不通。只写日志，不进告警、不复述、不发飞书。
-                # 2026-11-20 起 paper/folia 的 eventTask.autoStart=true（面板 daemon 启动时拉起），
-                # 但容器仍可能停在 exited（例如手动停过、或旧容器被清）→ 这里不自动拉起，只记录。
+                # 后端容器没起 = OrzMCLobby 让它睡了（空载 5min + 起来满 10min → 面板 stop），是正常态。
+                # 玩家进服会由等待屋自动唤醒；本探针不拉起、不进告警、不复述、不发飞书。
                 infos.append((
                     f"后端 {label} 实例",
-                    f"容器状态 {state}（autoStart=true，daemon 重启时会拉起；当前非运行）",
+                    f"容器状态 {state}（按需休眠，玩家进服会由等待屋自动唤醒；当前非运行）",
                 ))
                 continue
             if not rcon_enabled(uuid):

@@ -33,18 +33,15 @@ tar -czf $D/$i/plugins/X-shop-backup-<日期>.tgz -C $D/$i/plugins X/shop
 第二个是为了防**新 jar 重新释放样例配置覆盖运行时改动**（插件把 `resources/` 下的样例
 写到 `plugins/X/` 时，有时是覆盖而不是“不存在才写”）。重启后对比一次，被盖了直接从 tgz 还原。
 
-## 3. 重启
+## 3. 重启（**必须走面板，不要 `docker restart`**）
 
-```bash
-wsl.exe -d Ubuntu -e sh -c 'docker restart MCSM-716c2f MCSM-8A932D'
-```
+调用面板 API：`POST /api/protected_instance/stop` → 轮询 status 变 0 → `POST /api/protected_instance/open`（面板 `127.0.0.1:23333`，凭据抳取方式同 `references/mcsm-backend.md`，不在文档里写实例值）。
 
-- 这会发 SIGTERM，Paper/Folia 会正常存档退出再起，是安全的“重启”而非硬杀。
-- `docker restart` 会被 Hermes 当成破坏性命令要审批；用户没及时点批准就**停在那里报告**，
-  不要换别的命令绕（另一个可用出口是请用户在 MCSM 面板点重启）。
-- 面板 apikey（`$MCSM_LOCAL_API_KEY`）只够读列表：`/api/instance` 拿错 daemonId 会回一个
-  `nickname=Undefined` 的幽灵实例，`/api/service/remote_services_list` 等端点直接 403。
-  别花时间靠猜 daemonId 打通重启，优先 `docker restart` 或让用户点面板。
+- 🔴 **`docker restart`/`docker stop`/`docker rm` 对面板托管容器是禁忌**：daemon 认为状态不一致会去「纠正」，
+  表现为「此容器的开放端口配置有误」、端口 already allocated，清理失败时直接删容器、实例变 stopped，入口整段消失。
+  **换 jar 场景的正确顺序是「面板 stop → 覆盖文件 → 面板 open」**（实例停止态才能安全覆盖 jar）。
+- `open` 返回 200 只代表已下发，就绪看日志 `Done (`（Paper/Folia 均 ~110s）。
+- `daemonId` 必须是 `/api/service/remote_services_list` 返回的 `uuid` 字段（写错会得到「初始化失败，远程节点不存在」）。
 
 ## 4. 验证
 
@@ -56,4 +53,18 @@ grep -a "EzShops" $D/$i/logs/latest.log | grep -aiE "warn|error|exception|outsid
 ```
 
 换版验收至少看四项：插件 enable 无异常、菜单能打开且缺失项回位、写盘类功能（交易/统计）
-真的产生记录、日志里原有的告警消失。回滚 = 把 `.bak-<日期>` 改回原名再 `docker restart`。
+真的产生记录、日志里原有的告警消失。回滚 = 把 `.bak-<日期>` 改回原名再走面板 stop→open。
+
+## 5. 实例“自己停了”的取证顺序
+
+刚验收完的实例过几分钟变成 stopped、容器也不在，先分是**人停的**还是**崩的**：
+
+1. `grep -aE "System chat: Stopping the server|Stopping server" <实例>/logs/latest.log | tail`
+   —— 有 `System chat: Stopping the server` = **有人往控制台敲了 `stop`**（面板 console 或命令行），
+   不是 OOM/崩溃/资源被抢；真崩溃会带 `Exception`/`OutOfMemory`/`Killed` 或缺少正常停机行。
+2. `$DATA_ROOT/mcsmanager/daemon/logs/current.log` 里找 `/instance/stop` 的**发起会话**
+   （形如 `会话 …(::ffff:172.18.0.4)/instance/stop`，该网段 = 面板 web 容器，即面板发起的操作）。
+3. **web 侧 `web/logs/current.log` 不记 API 调用**，别在那里找证据，会空手而归。
+
+判读纪律：取证不到发起人时，如实写「某次面板/控制台 stop，未归因」，把实例拉起来 + 重跑验收；
+**不要把它当成自己流程的 bug 去重做安装**（安装流程早已验收通过，停机是独立事件）。

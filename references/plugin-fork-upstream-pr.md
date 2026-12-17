@@ -59,3 +59,47 @@
 
 **老板 2026-11-23 决策**：保持 `develop` 检出，不做 `--detach` 对齐 —— 对齐会让 monorepo 构建悄悄用旧插件版本，反而更难查。
 
+## 8. 判断「本地 fork 还需要维护吗」（合流 / 弃维护判定）
+
+老板问「上游是不是已经包含我们的改动了，还要不要留着这份代码」时，按下面顺序取证，**结论必须分「代码」与「数据」两层下**，不要只数 commit 数。
+
+1. **先拉全上游**：`git fetch upstream --prune`；`git log --oneline upstream/main -5` 与本地 HEAD 并排看。
+2. **patch-id 对齐（只是初筛，不能定论）**：`git cherry -v upstream/main HEAD`。前缀 `-` = 上游有内容等价的补丁；但 **`+` 只说明「patch-id 不同」，不等于上游没这个修复** —— 上游把我们的修复按自己的写法重写（抽成 `publishXxx()`、换 `Level.WARNING`、字段归一）时，我们那批 commit 会**全部显示 `+`**，而逐文件 diff 却是空的。所以 `+` 只能用来挑出「值得细看的文件」，最终结论一律由第 4 步的文件级 diff 给出；反过来也一样，别用「我的 PR 全 CLOSED」推「修复没进去」（上游常用自己的实现顶掉重复 PR）。
+3. **双向列提交**：`git log --oneline upstream/main..HEAD`（我们的独有）与 `HEAD..upstream/main`（我们落后的）。落后的部分别当成「我们的改动」去核对。
+4. **逐文件核残留**：`git diff --name-only upstream/main HEAD` 拿到文件名后，对每个 `git diff upstream/main HEAD -- <file>` 读完再判。**文件出现在 diff 里 ≠ 有实质差异**——常见是上游写法更优（把内联发事件抽成 `publishXxx()`、把 `printStackTrace()` 换成 `Level.WARNING`、字段归一化），这种要判「上游更优」而不是「保留本地」。说「上游更优 / 等价」时给出具体机制，不要只写「差不多」。
+5. **追自己提过的 issue/PR**：`gh issue list -R <up> --state all --limit 50`、`gh pr list -R <up> --state all`、`gh pr view <n> --json state,mergeable,updatedAt`。⚠️ 必须带 `--state all`（默认只列 open，已合并的会被当成不存在）。自己那批 PR 显示 `CLOSED` **不等于被拒**——常见形态是上游用自己的实现顶掉了重复 PR，要去 main 的提交里找同一个修复。
+6. **看上游发版没有**：`gh release list -R <up> -L 5`。`main` 修好但没打 tag 时，把两条落地路径摆给老板拍板：等 tag 下 Release jar（推荐，可分辨版本）／从 `upstream/main` 本地构建（代价：`<version>` 仍是旧值，与官方同版本号但内容不同，日后无法从文件名分辨）。
+
+**分界线：代码 vs 数据。** 判完通常是「代码改动全被吸收，剩下的是本站策略」。以下属于**数据/配置**，不是保留 fork 的理由——它们活在实例目录 `InstanceData/<uuid>/plugins/<Plugin>/` 里，换 jar 不会覆盖：
+
+- 经济调参（如 EzShops `shop/<mode>/**` 的 `sell:` 数值）、`config.yml` 的 `game-mode` / `storage.type`
+- 语言包等「上游已收录但本地仍是旧副本」的文件
+
+结论固定为：**停止维护代码 fork，改为跟上游 release；本站策略继续在实例数据目录里维护。**
+
+🔴 **落地时最容易毁数据的一步**：升级只换 jar，**不要照抄「全新安装」流程里的 `rm -rf plugins/<Plugin>`**——插件只在 mode 目录不存在时才用 jar 内默认值，留着数据目录就安全，删掉则经济调参、语言包一起没了。上游若新增了语言键，正确动作是 `diff` 数据目录副本 vs jar 内新版、把新键补进数据目录，而不是整份覆盖（覆盖会丢本地文案）。
+
+## 9. 「已发布的最新版」到底含不含我们的修复 —— 静态核验三查
+
+`main` 修好 ≠ 发布版修好。老板问「最新发布版能不能直接用」时，**必须下载官方产物核对，不能拿 `main` 的源码状态回答**。
+
+```bash
+gh release list -R <up> -L 4                 # 发版日与 tag
+export https_proxy=http://127.0.0.1:7897     # 本机走 Clash
+gh release download v<ver> -R <up> -p "*.jar" --clobber -D /tmp/<x>
+```
+
+三查（`zipfile` 直接读 jar，不解压）：
+
+1. **修复的方法名在不在 class 里**：`b"publishSaleEvent" in zipfile.ZipFile(j).read("a/b/Foo.class")`。编译后字符串常量仍在，够判「这段重构是否进包」。
+2. **资源文件行数 + 键集合差**：`len(txt.splitlines())` 与上游 `main` 版对比；缺多少行 / 缺哪个键段（如 `setup-shops`）= 这一版还是旧语言包。
+3. **重复键计数**：按缩进维护路径栈算 full key，`full in seen` 才算重复。**不能整文件正则计同名 key** —— 不同父路径下的同名叶子（`shop.common` vs `menu.common`）是合法的，那样数会把正常结构判成 bug。
+
+同时确认**发布渠道一致性**（GitHub Release / Modrinth `api.modrinth.com/v2/project/<slug>/version` / Hangar `api/v1/projects/<Name>/versions`）——三处通常是同一个版本，有一处更新就得说清差异。
+
+结论口径：
+
+- 发布版**不含**修复 → 明说「现在装官方版 = 把我们修掉的 bug 装回去」，再给两条路：等上游下一次 tag（可分辨版本，推荐）／从 `upstream/main` 自建（同版本号不同内容，日后无法从文件名区分，需在文件名或 MANIFEST 里加 `-main` 标记）。
+- 发布版**已含**修复 → 只换 jar，数据层照第 8 节分界线处理。
+- 无论哪条，**真机冒烟要先问老板要不要现在做**（换 jar 需 `stop → open`，测试服约 1~2 分钟停机）；静态核验只能证明「代码在里面」，不能证明「跑起来没问题」。
+

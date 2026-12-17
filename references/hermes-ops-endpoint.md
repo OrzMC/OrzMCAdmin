@@ -14,17 +14,20 @@
 | 构建（插件/单测/JaCoCo） | **Windows** Temurin JDK 25 + Gradle（`E:/orzmc/tools`）+ 仓库克隆 `E:/orzmc/src/OrzMC` | 不再依赖 Mac |
 | 交付 | **`S:\` 直写**（业务上 = Mac 的「下载」共享）→ 兜底 `E:/orzmc/deliver/` | 验收用真实文件 + 两侧 sha256 |
 
-## 1. Windows 端 cron（8 条，其中 1 条退役）
+## 1. Windows 端 cron（**实测 5 条**，2026-12-14 `cronjob_manage list` 为准）
+
+> 下表第 1–5 行是实测在跑的；6–9 行是历史快照，**已不在 cron**（功能或并入 `orzmc_watchdog.py` 的段、或由 Windows 计划任务承担）。**要判断现有 job 一律现跑 `cronjob_manage list`，别信本表**。
 
 | job | 计划 | 脚本 |
 |:--|:--|:--|
-| `orzmc-config-audit` | 周一 09:05 | `orzmc_config_audit.py` |
-| `orzmc-version-check` | 周一 09:10 | `mc_version_check.py` |
-| `orzmc-weekly-patrol` | 周一 09:15 | `orzmc_weekly_patrol.py` |
-| `orzmc-entry-probe` | 30m | `orzmc_entry_probe.py` |
-| `orzmc-nethernet-advertise-sync` | 5m | `nethernet_advertise_cron.py` |
-| `orzmc-route-guard` | 10m | `orzmc_route_guard.py` |
-| `gateway-session-guard` | 5m | `gateway_session_guard.py` |
+| `orzmc-monday-report` | 周一 09:15 | 串跑 4 段：`orzmc_config_audit.py` → `mc_version_check.py` → `orzmc_upgrade_sync.py` → `orzmc_weekly_patrol.py`（`1404c6fc14f8`） |
+| `orzmc-watchdog` | 每 5 分钟 | `orzmc_watchdog.py`（`330d431ac384`；全绿静默、分段隔离） |
+| `orzmc-backup-weekly` | 周日 04:00 | 备份 + 恢复演练（`50ea2a5efc13`） |
+| `caddy-cert-watch` | 每天 09:05 | `caddy_cert_watch.py`（`553bce8447fd`） |
+| ~~`orzmc-entry-probe`~~ | — | 已并入 `orzmc_watchdog.py` 段；脚本仍可手跑 `orzmc_entry_probe.py` |
+| ~~`orzmc-nethernet-advertise-sync`~~ | — | 2026-12-14 实测无此 job（脚本仍在 `scripts/`） |
+| ~~`orzmc-route-guard`~~ | — | 2026-12-14 实测无此 job（脚本仍在 `scripts/`） |
+| ~~`gateway-session-guard`~~ | — | Hermes 网关侧守门，走 Windows 计划任务 + `gateway_session_guard.ps1`，不在 Hermes cron |
 | ~~`orzmc-bisync-watchdog`~~ | — | **已删除**（单真源后退役）：job 已 `cron remove`，脚本移到 `scripts/_archive-<日期>/`；回滚需先恢复脚本再重建 job |
 
 新 job 用 CLI 建时记得 `--deliver origin`：**CLI 创建默认 `deliver=local`**，boss 收不到报告（静默失败态）。建完 `cron list` 确认 `Deliver:` 行。

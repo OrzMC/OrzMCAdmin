@@ -115,11 +115,13 @@ def sec_containers() -> tuple[str, list[str]]:
         rows.append(f"| `{name}` | {status} | {ports[:70]} |")
         if "unhealthy" in status:
             todos.append(f"`{name}` 状态 unhealthy")
-    missing = {"orzmc-velocity", "orzmc-caddy", "MCSM-716c2f", "MCSM-8A932D"} - {
+    missing = {"orzmc-velocity", "orzmc-caddy"} - {
         r.split("`")[1] for r in rows if r.startswith("| `")
     }
     for m in sorted(missing):
         todos.append(f"容器 `{m}` 没在运行")
+    if not any("MCSM-" in r for r in rows):
+        rows.append("| `MCSM-*` | 休眠中（按需唤醒） | — |")
     out = ["### 1. 容器", "", "| 容器 | 状态 | 端口 |", "|:--|:--|:--|"] + rows
     return "\n".join(out), todos
 
@@ -144,10 +146,16 @@ def sec_connectivity() -> tuple[str, list[str]]:
 
 def sec_backend() -> tuple[str, list[str]]:
     lines, todos = [], []
+    states = probe.instance_containers()
     for label, uuid, port in INSTANCES:
+        st = states.get(label, "未知")
+        if st != "running":
+            # 2026-12-14 起 paper/folia 由 OrzMCLobby 按需睡醒，停止是正常态（不是故障、不进待办）
+            lines.append(f"- {label}：💤 休眠中（空载 5min + 起步 10min 后自动停；玩家进服由等待屋唤醒）")
+            continue
         if not probe.rcon_enabled(uuid):
             # 2026-11-19 起测试服关闭 RCON（enable-rcon=false）：不探测，改从容器状态与日志判断存活
-            lines.append(f"- {label}：ℹ️ RCON 已关闭，改看容器状态与日志")
+            lines.append(f"- {label}：🟢 运行中｜ℹ️ RCON 已关闭，改看容器状态与日志")
             continue
         ok, body = probe.rcon(port, probe.rcon_password(uuid), "list")
         ok2, tps = probe.rcon(port, probe.rcon_password(uuid), "tps")

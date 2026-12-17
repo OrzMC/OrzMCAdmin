@@ -1,22 +1,24 @@
 # Docker 服务清单 / 重启自愈 / MCSM 实例手动启停
 
-> 适用：本机（Windows + Docker Desktop/WSL2）托管 orzmc + orzmusic 两套栈。
+> 适用：本机（Windows + WSL dockerd，`DOCKER_BACKEND=wsl`）托管的 orzmc 栈。
+> **docker CLI 一律 `wsl -e docker ...`**：Windows 侧没有可用 daemon，裸 `docker` 报
+> `failed to connect to the docker API at npipe:////./pipe/docker_engine`，看起来像「没容器」。
 
-## 1. 当前拓扑（9 容器 + 两个 MCSM 实例）
+## 1. 当前拓扑（8 容器 + 两个 MCSM 实例）
 
-| 容器 | 镜像 | 宿主端口 | restart |
+| 容器 | 角色 | 宿主端口 | 停掉的后果 |
 |---|---|---|---|
-| orzmc-mcsmanager-web | githubyumao/mcsmanager-web | caddy 反代 | unless-stopped |
-| orzmc-mcsmanager-daemon | githubyumao/mcsmanager-daemon | —（24444 仅内网） | unless-stopped |
-| orzmc-easybot | easyindie/easybot | —（8080 仅内网） | unless-stopped |
-| orzmc-mariadb | mariadb | — | unless-stopped |
-| orzmc-status | twinproduction/gatus | — | unless-stopped |
-| orzmc-cloudflared | cloudflare/cloudflared | — | unless-stopped |
-| orzmusic-app-1 | orzgeeker/orzmusic (digest 钉死) | 8080:8080 | 官方 no → 站点补 unless-stopped |
-| orzmusic-db-1 | postgres:16-alpine | 5432:5432 | 官方 no → 站点补 unless-stopped |
-| orzmusic-cas-init-1 | orzmusic | — | no（一次性 chown 任务，正常）|
+| orzmc-caddy | TLS + 全部 https 反代 | 443/tcp, 443/udp | 面板/网页客户端/站点全 502，证书签发断 |
+| orzmc-mcsmanager-web | 面板 UI | 23333 | 无法启停实例，巡检取不到状态 |
+| orzmc-mcsmanager-daemon | 实例守护 | 24444（内网） | 实例失去管理面 |
+| orzmc-easybot | QQ/飞书 IM 网关 | 18091→8080 | 游戏内消息通道断 |
+| orzmc-velocity | 统一入口代理 | 25565/tcp, 19132/tcp+udp | `dev.{SERVER_NAME}.cn` 整站下线，入口探针立刻报警 |
+| orzmc-webmc | 网页版客户端 | 127.0.0.1:18092→8300 | `webmc.{SERVER_NAME}.cn` 502，Java/基岩进服不受影响 |
+| MCSM-716c2f | Paper 实例（lobby 后端） | 只发语音 24454/udp | 玩家进不去；看门狗记为「提示项」不报警 |
+| MCSM-8A932D | Folia 实例（survival 后端） | — | 同上 |
 
-卷：`orzmusic_cas_data`、`orzmusic_db_data`；网络：`orzmc_default`、`orzmusic_default`。
+> 早期版本的 mariadb / status(gatus) / cloudflared / orzmusic 三容器**均已退役**（OrzMusic 迁 ECS、隧道改 caddy 直连）；
+> 再看到它们出现在 `docker ps` 里说明是残骸或旧笔记，不是现状。网络只剩 `orzmc_default`。
 
 ## 2. ``restart: unless-stopped`` 的含义与常见误判
 
@@ -273,3 +275,33 @@ for c in $(docker ps -a --format '{{.Names}}'); do docker inspect "$c" --format 
 **处置**：先把引用旧路径的容器**重建**（让挂载源指向新路径），确认上面这条无输出后，再删旧目录——否则下次启动旧容器它又回来。本例中 `./start.sh` 重建 app 后彻底消失。
 
 **纪律**：移动/重命名任何被容器 bind mount 的目录后，**当次就把相关容器重建**，不要留“以后再对齐”。
+
+## 11. 「本地哪些测试服务现在可以停」——评估三步 + 三档结论
+
+用户问这句话时要的是**可执行的分档清单**，不是 `docker ps` 原样复述。固定三步：
+
+```bash
+wsl -e docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'
+wsl -e docker stats --no-stream --format '{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}'   # 资源报绝对值
+# 在线人数两条独立证据（RCON 已关闭，别再想 rcon list）
+#  ① Velocity 状态包查 25565 → players.online（代理全量）
+#  ② grep -c "joined the game" <实例>/logs/latest.log（0 = 起来后没人进过）
+```
+
+分档只按两个维度切：**停掉会不会触发监控**、**停了哪个入口/功能消失**。
+
+| 档 | 成员 | 判据 |
+|---|---|---|
+| **A 可立即停** | MCSM-716c2f、MCSM-8A932D；`orzmc-webmc` | 实例 0 人在线 → 回改 4.5G+2.9G 内存与 ~36% CPU；看门狗把实例 stopped 记「提示项」，**不告警**。webmc 只影响网页客户端一个域名 |
+| **B 看今天用不用** | `orzmc-velocity` | 停 = 25565/19132 入口消失 = 整个测试服对外下线，入口探针会立刻报警；只在「今天不测了」时才停 |
+| **C 不要停** | `orzmc-caddy`、`orzmc-mcsmanager-web`、`orzmc-mcsmanager-daemon`、`orzmc-easybot` | 停任何一个都会连带让面板/巡检/IM/证书失效，且恢复要人工 |
+
+补充排查项（宿主侧，不属于上述栈）：
+- **孤儿 java.exe 占 1GB 很常见**：`Get-CimInstance Win32_Process -Filter "Name='java.exe'"` 拿不到 `CommandLine`（提权态）时，用「监听端口 + 父进程 PID 已不存在」判孤儿；语言服务器/Gradle 残留可杀，杀了 IDE 会自己再起。
+- **`herdr-core` 从 SSH shell 停不了**：核心是提权/独立会话起的，`hc server status` 直接 `os error 5`；要停只能桌面管理员终端 `hc server stop`。
+
+停实例的姿势：**走面板 API `protected_instance/stop`**（技能 `scripts/` 里的 mcsm 适配器已封装鉴权，不要手拼请求头）。不要对面板托管实例 `docker stop`——daemon 以 `--rm` 跑实例，容器会被直接删掉（§3）。
+
+### 本节踩过的两个小坑
+- **手搓 Minecraft 状态包很容易发出空包**：握手之后的 status request 是「长度 1 + 包 id 0」两个字节，多带字节就会让服务端直接关连接（读包时 `EOFError`），看着像入口挂了。用 `scripts/mc_ping_probe.py <host>`（**位置参数**，`--help` 会被当成主机名去解析）或 `connectivity_check.py`，别在每个会话里重造。
+- **Git Bash 里 `powershell -Command "...$var..."` 的 `$` 会被 bash 先展开**，PowerShell 收到的是 `=Get-CimInstance` 这类残句。要么把 `$` 写成 `\$`，要么整段写成 `.ps1` 再 `-File` 跑；取内存这类短查询用 `Get-CimInstance Win32_OperatingSystem | Select-Object TotalVisibleMemorySize,FreePhysicalMemory`（不带 `$`）最省事。

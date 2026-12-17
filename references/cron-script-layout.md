@@ -47,6 +47,26 @@ else:                                        # 被 import_path 方式加载时�
 `{k: v}` 被当成占位符），文件已被清成 0 字节。**先算好字符串再 open**，或用 `str.replace("@@TARGET@@", path)`
 而不是 `str.format`。写完用 `os.path.getsize` 复核。
 
+## 备份/演练的排期（每周一次，别每天跑）
+
+`orzmc-backup-weekly`（原 `orzmc-backup-drill-daily`）= **每周日 04:00 跑「备份 + 恢复演练」并汇报一条消息**。
+老板 2026-11-27 的决策：跑顺之后每天一次太频繁，直接降到每周一次，接受「最坏丢 7 天数据」。
+
+- 顺序写死：先 `orzmc.sh backup --keep 1`（13-25 min），成功才跑 `orzmc.sh drill`（7-10 min，自动取最新归档）。
+- 备份判据：`rc==0` 且输出含「备份完成」；热备份的 `tar: file changed as we read it` 属正常，不算失败。
+- 别为了“降噪”把备份拆成静默日常 job 再单独跑演练 —— 老板明确选了整体周频，多一个 job 只是多一层。
+- 演练报「条目数/md5/DATA_ROOT 改写」任一不符 = 备份不可信，要在汇报里重点标注。
+
+## 从 Python 里调 bash：必须显式挑 git-bash
+
+Windows 上 `subprocess.run(["bash", ...])` 可能解析到 `C:\Windows\System32\bash.exe`（WSL）。
+WSL bash 里 `[ -d "E:/orzmc" ]` **恒假**，于是 `orzmc.sh` 报「DATA_ROOT 不存在: E:/orzmc（请先 init）」——
+看着像 DATA_ROOT 配错，其实是解释器选错（`pwd` 会暴露：`/mnt/e/...` 就是 WSL）。
+
+解法：候选列表 + 实测探针（`[ -d "$1" ]` 通过的才算可用）；本机可用的是
+`C:\Users\<user>\AppData\Local\hermes\git\bin\bash.exe`。同理，`bash script.sh` 传参也可能
+因为非 MSYS 父进程而丢掉反斜杠，路径一律传正斜杠。
+
 ## 验收方式
 
 改完必须**从主机路径**跑一遍（`cd %LOCALAPPDATA%/hermes/scripts && python X.py`），而不是跑技能副本——

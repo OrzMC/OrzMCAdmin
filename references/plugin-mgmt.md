@@ -65,8 +65,19 @@
 - EasyBot WebSocket 认证成功（迁移的连接配置生效）
 - 健康检查仅剩 fallback 建议（whitelist.kick_message.qq_group_id 未配置→用 easybot.qq_group_id）为无害
 - update/ 目录重启后自动清空 = 升级应用成功
+- ⚠️ **不要用面板 `protected_instance/command` 发 `orzmc version` 当验收**：该端点只回执「命令已送达」，**不回传控制台输出**，日志里也不一定落盘那么快 → 会得出「查不到版本」的假结论。验收只看 `logs/latest.log` 的 `Enabling <插件> v<版本>` 行（实例运行中 jar 本身被 JVM 锁，读不了 sha）。
 
 ## 支持文件
 
 - `templates/migrate_keys.py`：单键行级迁移模板（多段需扩展）
 - `scripts/fix_exaroton_cfg.py`：Exaroton JSON 包装配置修复
+
+## 热替换 jar 的两个硬坑（2026-12-02 测试服实测）
+
+1. **`plugins/update/` 不是「先删后放」的地方**：本地实例把 jar 从 `plugins/` 移走后，只把新 jar 丢进 `plugins/update/` 再重启，Paper **不会**执行替换——启动日志里连 `Loading server plugin OrzMC` 都没有，等于插件静默消失（只有 `Done(...)` 正常）。`update/` 只能替换**已存在同名文件**的插件。
+   - **根因链**：`references/test-server-upgrade-sop.md` 写的「备份必须 Move 出目录」与 update/ 机制**天然冲突**——move 走旧 jar 后 update/ 无匹配目标。升级时备份一律 `cp` 到 `upgrade-bak-<日期>/`，`plugins/` 里的旧 jar 原地不动，新 jar 进 `update/`；只有在「不打算用 update/、直接覆盖 jar」的路线下才 move（且此时必须同轮把新 jar 放回 `plugins/`）。
+   - **判据**：重启后 `plugins/update/` 里 jar 还在 = 替换没发生；此时不要等日志自己变好，按上面两种路线之一修正后**再重启一次**（第一次重启已消费掉 `Done` 之前的机会）。
+   - 正确兜底：直接把 jar 覆盖进 `plugins/`，再重启。
+2. **搬迁旧 jar 时绝不能用 `OrzMC*` 通配**：`plugins/OrzMC/`（配置目录，含 config.yml、geoip-history.json、audit 等）会被一并移走 → 插件重建空配置，历史/白名单全丢。只匹配 `*.jar` / `*.jar.bak`。
+3. 升级后验收三件套：`grep "Enabling OrzMC"` 出现 `v1.0.31`、`grep -Ei "error|warn"` 只剩既有配置告警、日志里插件自更新检查输出 `已是最新版本 v<ver>（通道 beta）`。
+4. 三个来源的 jar（Hangar Release `1.0.31`、Beta `dev.443`、本地 develop 打包）实测**类文件逐条哈希完全相同**，只差 `orzmc-build.properties`；所以「本地 build vs 官方 jar」的差异可以先用 zip 成员哈希比对证伪，别凭文件名判断新旧。

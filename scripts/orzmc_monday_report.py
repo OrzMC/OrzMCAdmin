@@ -133,6 +133,8 @@ def parse_patrol(txt):
     d["advertise"] = _c(_f(r"^- 结论[：:]\s*(.+)$", txt))
     d["paper_rcon"] = _c(_f(r"^- paper[：:]\s*(.+)$", txt))
     d["folia_rcon"] = _c(_f(r"^- folia[：:]\s*(.+)$", txt))
+    # 2026-12-14 起 paper/folia 休眠是正常态；只有「运行中却探测失败」（🔴）才算故障
+    d["backend_bad"] = [m.group(1) for m in re.finditer(r"^- (paper|folia)[：:].*🔴", txt, re.M)]
     d["paper_cur"] = _f(r"^- Paper \*\*(.+?)\*\* →", txt)
     d["paper_latest"] = _f(r"^- Paper .*?build \*?\*?`?(\d+)`?", txt)
     d["paper_behind"] = _f(r"^- Paper .*?落后 (\d+)", txt)
@@ -159,11 +161,11 @@ def parse_patrol(txt):
 # ------------------------------------------------------------------ 渲染
 def build_todo(cfg, ver, pat, failed):
     todo = []
-    backend = pat.get("down") or []
-    rcon_bad = any("RCON 不通" in (pat.get(k) or "") for k in ("paper_rcon", "folia_rcon"))
-    if backend or rcon_bad:
-        names = "、".join(backend) if backend else "Paper/Folia"
-        todo.append("**后端实例没起**：%s 未运行、RCON 不通 → 玩家登录会卡在切换服" % names)
+    # 2026-12-14 起 paper/folia 平时休眠是正常的（玩家进服由等待屋唤醒），只有容器级异常才进待办
+    backend = pat.get("backend_bad") or pat.get("down") or []
+    if backend:
+        names = "、".join(backend)
+        todo.append("**后端实例异常**：%s 运行中却探测失败 → 查 velocity 日志与面板（休眠不算异常）" % names)
     if pat.get("paper_behind") not in (None, "0"):
         cur, build = pat.get("paper_cur") or "?", pat.get("paper_latest") or "?"
         tgt = "%s-%s" % (cur.rsplit("-", 1)[0], build) if "-" in cur else build
@@ -209,8 +211,7 @@ def render(now, blocks, outdir, full_path):
     failed = [b for b in blocks if not (b["ok"] and b["parsed"].get("ok"))]
     secs = sum(b["secs"] for b in blocks)
     todo = build_todo(cfg, ver, pat, failed)
-    backend_down = bool(pat.get("down")) or any(
-        "RCON 不通" in (pat.get(k) or "") for k in ("paper_rcon", "folia_rcon"))
+    backend_down = bool(pat.get("backend_bad"))
 
     L = ["# OrzMC 周一总报告 · %s" % now.strftime("%m-%d"), ""]
     if todo:
@@ -233,7 +234,7 @@ def render(now, blocks, outdir, full_path):
         v = "⚠️ %d 项最新 / %d 项待核" % (ver["latest"], len(ver["unknown"]))
     else:
         v = "✅ %d 项全部最新" % ver["latest"]
-    p = "🔴 后端未启动" if backend_down else ("✅ 全部正常" if pat.get("ok") else "❌ 失败")
+    p = "🔴 后端异常" if backend_down else ("✅ 全部正常" if pat.get("ok") else "❌ 失败")
 
     u = ("✅ 已最新" if "无需升级" in (up.get("status") or "") else
          ("⚠️ " + up["status"] if up.get("status") else "⚠️ 有异常"))
