@@ -37,7 +37,7 @@ FOLIA_INSTANCE_ID = "8A932DD47F4D42AAAD6A6A9A5FAD2A91"  # folia-test 实例（�
 # 新增插件/改文件名时更新；未命中会走"未知"分支提示
 FNAME_NAME = {
     "BackOnDeath.jar": "BackOnDeath", "EssentialsX-2.22.0.jar": "Essentials",
-    "EzShops-2.5.9.jar": "EzShops", "F3F4Perms-1.3.0.jar": "F3F4Perms",
+    "EzShops-2.6.1.jar": "EzShops", "F3F4Perms-1.3.0.jar": "F3F4Perms",
     "GetMeHome-3.0.2-dev.jar": "GetMeHome", "Geyser-Spigot-1235.jar": "Geyser-Spigot",
     "GriefPrevention.jar": "GriefPrevention", "LoginSecurity-3.3.2-SNAPSHOT.jar": "LoginSecurity",
     "LuckPerms-5.5.82.jar": "LuckPerms", "OrzMC-1.0.25-dev.416.jar": "OrzMC",
@@ -102,7 +102,7 @@ FOLIA_ONLY = {"AxGraves", "EssentialsC", "ExecutableEvents", "SCore", "GriefPrev
 
 # plugin.yml name -> 展示名 / 渠道映射
 CHANNEL = {
-    "OrzMC": "hangar", "EzShops": "local", "LoginSecurity": "local",
+    "OrzMC": "hangar", "EzShops": "github", "LoginSecurity": "local",
     "DeathChest": "local", "GetMeHome": "local",
     "BackOnDeath": "stable", "Vault": "stable",
     "Essentials": "github", "Geyser-Spigot": "geyser",
@@ -264,6 +264,7 @@ latest["LuckPerms"] = safe(lambda: json.loads(get("https://metadata.luckperms.ne
 latest["Geyser-Spigot"] = safe(lambda: (lambda d: f"{d['version']} (build {d['build']})")(
     json.loads(get("https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest"))))
 latest["Essentials"] = safe(lambda: json.loads(get("https://api.github.com/repos/EssentialsX/Essentials/releases/latest"))["tag_name"])
+latest["EzShops"] = safe(lambda: json.loads(get("https://api.github.com/repos/ez-plugins/EzShops/releases/latest"))["tag_name"])
 latest["GrimAC"] = safe(lambda: json.loads(get("https://api.github.com/repos/GrimAnticheat/Grim/releases/latest"))["tag_name"])
 latest["voicechat"] = safe(lambda: modrinth_latest("simple-voice-chat", loaders=["paper", "spigot", "bukkit", "folia"]))
 latest["OrzMC"] = safe(lambda: (lambda d: d["result"][0]["name"])(
