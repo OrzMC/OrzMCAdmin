@@ -40,6 +40,23 @@
 | `profile/` (.github) | GitHub 组织首页 |
 | `skins/` | 玩家皮肤 |
 
+## 交接 / 移交文档的落点（老板要求，硬规则）
+
+**交接写进本仓，不要在被交接的工程目录里另写一份独立文件**。老板的原话是「把你交接写入 OrzMC 在本机的仓库，我接着处理，不是让你单独写交接」——接手人（人 或 本地 coding agent）的工作入口固定是 `AGENTS.md` → `HANDOFF.md §1.-1` → `docs/`，仓库外的一份 `HANDOVER.md` 等于没人看得见。
+
+落四处，一次提交完成：
+
+| 位置 | 改什么 |
+|:--|:--|
+| `docs/<主题>-handover.md` | 正文：背景 / 硬结论（含「别再改回去」的理由）/ 任务分解 / 配置契约 / 验收标准 |
+| `HANDOFF.md` 头部 | 「最后更新」改写，旧文案降级为「上一轮更新：<日期>（…）」 |
+| `HANDOFF.md §1.-1` | 待办表追加一行：事项 / 状态 / 责任方 / 指向 `docs/<主题>-handover.md` |
+| `HANDOFF.md §5` + `docs/README.md` | §5 会话日志**只在顶部插入新块**（最新在最上）；README 的表格加索引行 |
+
+提交纪律：`git checkout -b docs/<主题>`；**只 `git add` 列出的文件，不用 `git add -A`**；不碰子模块指针（工作树里已有的 `M plugin` 是常态开发态，别动）；父仓 `main` 受保护 → 推分支 + Draft PR 或留给老板本地接管，**交付时要明确说「未推送」**。
+
+推论：要找现成的插件工程骨架，先看本仓 `tools/PluginTemplate`（自带 `scripts/init_project.py`、CI、`project-info.json` provenance），不要先去外面找第三方 Velocity/Paper 模板；它是 Paper 形态（`plugin-core` + `plugin-paper`），换平台是做「平台层替换」而不是整体换模板。
+
 ## 关联操作
 
 - **插件 PR 测试**：产物从 GitHub Actions `gh run download` 拿 → 部署见 SKILL.md「OrzMC 自定义插件升级」（文件名带版本号 → 删旧 jar 直放 plugins/，勿用 update/）

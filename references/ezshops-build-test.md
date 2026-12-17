@@ -1,15 +1,21 @@
-# EzShops（tools/EzShops 子模块）构建与测试
+# EzShops（已退役）构建与测试
+
+> 🔄 **2026-12-14：已换回官方 2.6.0**（我们的修复 #79/#80/#81/#84/#89 官方已发；Folia 侧需 `teams-integration.enabled: false`）。本文仅当**需要自编译**或排查历史版本时参考 → `ezshops-official-2.6`。
 
 ## 环境
 
-本机无 `mvn`，已放 Maven 3.9.16：`E:\deploy\tools\apache-maven-3.9.16`，
-包装脚本 `E:/deploy/tools/mvnw-here.sh`（git-bash 下 `bin/mvn` 算不出 MAVEN_HOME，
-直接 `java -classpath boot/plexus-classworlds-2.11.0.jar -Dclassworlds.conf=bin/m2.conf`）。
+本机无 `mvn`，已有解压的 Maven 3.9.16 + 包装脚本：`E:\deploy\tools\apache-maven-3.9.16`、
+`E:/deploy/tools/mvnw-here.sh`（git-bash 下 `bin/mvn` 与 `mvn.cmd` 都算不出 MAVEN_HOME，
+只能 `java -classpath boot/plexus-classworlds-*.jar -Dclassworlds.conf=bin/m2.conf -Dmaven.home=<M> org.codehaus.plexus.classworlds.launcher.Launcher <args>`）。
+
+> ⚠️ **先找现成的，别急着再下一份**：动手前 `ls -d E:/deploy/tools/apache-maven-* E:/tmp/apache-maven-* ~/apache-maven-*`。
+> 这套工具链换过位置（早期在 `~/apache-maven-3.9.16`、后到 `E:/deploy/tools`、临时构建又可能落在 `E:/tmp`），任意一份解压目录都能直接用。
+> 找不到再 `curl -x http://127.0.0.1:7897` 下 zip 解压，但别在机器上留下第三份 Maven。
 
 ## 唯一能跑通的命令
 
 ```bash
-cd /e/dev/OrzMC/tools/EzShops
+cd /e/dev/OrzMC/tools/EzShops   # ⚠️ 该子模块已于 2026-12-17 移除（PR #365），fork 已删；自建流程仅存档
 bash /e/deploy/tools/mvnw-here.sh -B -ntp -Dpaper.version=1.21.11-R0.1-SNAPSHOT clean test
 # → 368 tests, 0 failures, 0 errors, 2 skipped, BUILD SUCCESS
 ```
@@ -42,9 +48,14 @@ bash /e/deploy/tools/mvnw-here.sh -B -ntp \
 # → target/EzShops-2.5.9.jar（target/original-*.jar 是没 shade 的中间产物，别部署）
 ```
 
+**只为了拿 jar 做核验/上线、不跑也不编译测试**时用 `-Dmaven.test.skip=true`（比 `-DskipTests` 更快，
+且测试代码根本不参与编译，就不必再传 `-Dpaper.version`）：
+`... -Dmaven.test.skip=true clean package` → 实测 `BUILD SUCCESS` 约 1 分 20 秒。
+
 打包后先自查 jar 内资源（zipfile 直接读，不用解压）：`shop/smp/categories/daily_specials.yml`
 里 `premium_pick:` 后必须紧跟 `slot: 24`，`messages/*_zh.yml` 行数应 >400 且抽样是中文 ——
-资源文件没进 jar 是只改 `src/main/resources` 时最常见的漏。(部署与重启见
+资源文件没进 jar 是只改 `src/main/resources` 时最常见的漏。**判「这一版有没有含某修法」的三查法（方法名 / 行数与键集 / 重复键计数）
+→ `references/plugin-fork-upstream-pr.md` §9**。(部署与重启见
 `references/mcsm-instance-jar-restart.md`)
 
 ## 提上游 PR：先拆干净再开分支

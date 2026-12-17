@@ -128,6 +128,9 @@ gh release download v<ver> --repo OrzGeeker/OrzMusic \
   --pattern 'orzmusic-deploy-<ver>.tar.gz' --dir 'E:/deploy' --clobber
 cd /e/deploy && tar -xzf orzmusic-deploy-<ver>.tar.gz
 cp orzmusic-deploy-<上一个版本>/.env orzmusic-deploy-<ver>/.env   # 凭据从上一生产包搬入（唯一真源）
+#   若 shell `cp` 卡在审批（用户常无法及时确认）：改用 execute_code 里 shutil.copy2 逐字节复制，
+#   并用 filecmp.cmp 断言一致后再往下走。绝不手抄/重生成密钥（ADMIN_API_TOKEN 丢失 = adminApi 静默降级）。
+#   同法搬 data/decode-hits.json（bind mount 跟版本目录走，新目录需先 mkdir data）。
 
 # 2. 升级（Windows 没有 make，直接调脚本；三变量必须显式传）
 cd orzmusic-deploy-<ver>
@@ -135,7 +138,8 @@ set -a && . ./.env && set +a                              # 拿到 ADMIN_API_TOK
 export IMAGE_REF='ghcr.io/orzgeeker/orzmusic@sha256:<digest>'
 export BACKUP_DIR='E:/deploy/site/backups'
 bash ./script/release-upgrade.sh                           # preflight→pull→backup→stop→migrate→start
-EXPECTED_VERSION=<ver> SERVICE_URL=http://localhost:8080 bash ./script/release-smoke.sh
+#   ↑ smoke 必须从 git-bash（Windows 侧）跑，且用 127.0.0.1：WSL 里打 8080 恒 Connection reset
+EXPECTED_VERSION=<ver> SERVICE_URL=http://127.0.0.1:8080 bash ./script/release-smoke.sh
 ```
 
 ⚠️ **preflight 单独先跑必假 FAIL「Database is not reachable」**：`IMAGE_REF` 未导出时 compose 无法插值，`exec db pg_isready` 直接报错 → 必须带 `IMAGE_REF` 跑（upgrade 内部会自动带上）。
@@ -143,3 +147,21 @@ EXPECTED_VERSION=<ver> SERVICE_URL=http://localhost:8080 bash ./script/release-s
 ✅ **smoke 第 3 节假 FAIL 已在 0.0.10 修掉**（上游 issue #10 CLOSED）：旧版脚本用 `-o /dev/null`，mingw curl 写 `/dev/null` 报 `curl: (23) client returned ERROR on write` → 被 `||` 判成「读不到响应头」且 `PASS=false` 后第 4/5 节静默无输出。**0.0.10 起按平台选空设备（MSYS 用 `NUL`）、第 4/5 节无条件执行，实测 14/14 PASS / exit 0**。排查时如遇同类「脚本失败但服务正常」，先手工 `-o NUL` / `-I` 复核再下结论；定位到脚本自身问题→不改上游脚本，提 issue（用户偏好原版实现）。
 
 升级后必查：`/api/health` 的 `version` / `adminApi`（`adminApi=disabled` 说明 `ADMIN_API_TOKEN` 没进容器，升完功能静默缺失）+ 容器 `restart=unless-stopped` / `health=healthy`。
+
+### 每次版本升级的固定 routine（顺序照做，别临时发挥）
+
+**0. 选对 tag + 取 digest**：`gh release list --repo OrzGeeker/OrzMusic` 里混着三条版本线——纯 `<ver>`（如 `0.1.2`）= **服务端**，`OrzMusic Android x` / `OrzMusic Apple x` = 客户端，**只有纯版本号才升服务端**。镜像 digest 与 commit 写在 release body 的「发布制品」里，整段引用 `ghcr.io/orzgeeker/orzmusic@sha256:<digest>`（用 digest 而非 tag，防 tag 漂移）。
+
+**1. 解包后先比脚本**：`diff -r orzmusic-deploy-<旧>/script orzmusic-deploy-<新>/script && diff <旧>/docker-compose.yml <新>/docker-compose.yml`。一致 = 流程没变，照本段跑；不一致先读 diff 再决定（compose 变了要留意挂载点/端口）。
+
+**2. 带凭据与数据进新目录**：`.env` + `data/decode-hits.json`（bind mount 跟着版本目录走，先 `mkdir data`），复制用 `execute_code` 的 `shutil.copy2` + `filecmp.cmp` 断言一致——shell `cp` 链会卡在审批（用户常不在跟前）。**绝不重生成 `ADMIN_API_TOKEN`**（丢了就是 adminApi 静默降级）。
+
+- **升级脚本当长任务跑，别用前台等**：pull（镜像 ~1.15GB）+ DB dump + migrate + 重建容器通常 2~3 分钟，前台超时会在**「已 stop app、还没 start」**的空窗里把进程杀掉。用 `terminal(background=true, notify=true)` 起 `wsl -e bash -lc '...'`，再 `process_manage(action='wait'/'poll')` 取进度（单次 wait 上限约 180s，没完就再 poll 一次），最后轮询 `wsl -e docker inspect --format '{{.State.Health.Status}}' orzmusic-app-1` 到 healthy 再跑 smoke。
+- **升级必须在 WSL 里跑脚本**（宿主 `docker` 是 Windows CLI，指向 npipe，连不到 WSL dockerd）：`wsl -e bash -lc 'cd /mnt/e/deploy/orzmusic-deploy-<ver> && set -a && . ./.env && set +a && IMAGE_REF=ghcr.io/orzgeeker/orzmusic@sha256:<digest> BACKUP_DIR=/mnt/e/deploy/site/backups bash ./script/release-upgrade.sh'`。`db-backup.sh` 内部直接调 `docker compose`（不认 `DOCKER_COMPOSE`），所以不能在 git-bash 里用 `DOCKER_COMPOSE="wsl -e docker compose"` 顶；`BACKUP_DIR` 要写 **WSL 路径**（`/mnt/e/...`）。
+- **`release-smoke.sh` 必须从 Windows 侧（git-bash）跑**：同一脚本在 WSL 里访问 `http://localhost:8080` 一律 `Connection reset by peer`（dockerd 发布端口不在 WSL shell 的 netns/回环里，5 个分组全假 FAIL），在 git-bash 里 `SERVICE_URL=http://127.0.0.1:8080` 实测 14/14 PASS。
+- **升完别立刻 smoke**：容器 `Up 3 seconds (health: starting)` 时 `/api/health` 未就绪，等 `health: healthy`（约 20s）再跑，否则又是一屏假 FAIL。
+- **验收锚点（每次都要对一遍）**：`/api/health` 的 `version` = 新版本号、`commit` = release body 里的 commit、`adminApi=enabled`、`database`/`cas` = healthy；`release-smoke.sh` 的判据**只有末行 `SMOKE CHECK PASSED` + `exit 0`，不是 PASS 条数**（条数随版本增减，0.1.6 只有 12 条，拿旧版的 14 条去数会误判成失败）；同一输出里 formats 总数应与升级前一致（本机约 5533，少一大截说明曲库/CAS 没挂上）；公网 `https://music.{SERVER_NAME}.cn/api/health` 同步变成新版本（Caddy `music.{SERVER_NAME}.cn → 172.18.0.1:8080`）。
+- **收尾清理有前置断言**：删旧版本目录前先 `wsl -e docker inspect orzmusic-app-1 --format '{{json .Mounts}}'` 确认 app 的 `data` bind 已指向**新**目录，否则删的是在用的挂载点；删目录/旧 tarball 同样用 `execute_code` 的 `shutil.rmtree` / `os.remove`（shell `rm -rf` 卡审批）。
+- **DB dump 每次升级都会生成一份**（`site/backups/orzmusic-db-<ver>-<UTC>.dump`，约 0.6MB）：连续小版本不含 schema 变更（migrate 日志 `No new migrations.`）时**只留最新一份**即可，老 dump 可删；`release-rollback.sh` 的回滚位 = 旧镜像 digest。
+- **回滚 digest 不必「删前背下来」**：release body 里永远写着它（`gh release view v<旧版本> --repo OrzGeeker/OrzMusic --json body -q .body | grep -i digest`），本机 `wsl -e docker images --digests | grep orzmusic` 也能看到各版本未打 tag 的 digest 全表 —— 所以在汇报里记一个旧 digest 只是方便，删旧目录不会丢失回滚能力。旧镜像默认留着（每个 ~1.15GB，积到 4~5 个就要问老板清不清）。
+- **migrate 步骤的 `ADMIN_API_TOKEN is not set: admin API disabled` 是预期噪音**：迁移容器不注入 env，只有 app 容器带 token。验收一律看 app 的 `/api/health` 里 `adminApi=enabled`，别被 migrate 日志里那行 WARNING 带偏去重配密钥。

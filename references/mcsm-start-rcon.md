@@ -7,6 +7,10 @@
 > 临时要 RCON：`enable-rcon=true` + 设 `rcon.password`，并把 `25575:25575/tcp`（Folia 用 `25576:25575/tcp`）加回
 > `InstanceConfig/<uuid>.json` 的 `docker.ports`，再 `docker restart orzmc-mcsmanager-daemon` 重新加载配置。
 > 另：`scripts/grim_kick_ban.py` 依赖 RCON，当前不可用。
+>
+> ⚠️ **上面是当时的配置快照，不是长期结论**：先读实例 `server.properties` 的 `enable-rcon` / `rcon.port`
+> 再决定走哪条路。后来复核时两侧容器内 25575 都重新在监听（宿主端口仍未发布），此时不要按「已关闭」回话，
+> 直接用 §3b 的 WSL 直连容器 IP。
 
 ## 1. 启动实例：只能走 daemon 的 socket.io，不是 HTTP
 
@@ -49,6 +53,25 @@ RCON_PASSWORD=<pw> python scripts/rcon.py 25576 list     # Folia
 ```
 
 本机验证过的端口矩阵：Paper 游戏 25565 / RCON 25575；Folia 游戏 25566 / RCON 25576；基岩 19132(19133)、19134(19135)/udp。
+
+## 3b. 宿主没发布 RCON 端口时：从 WSL 直连容器 IP
+
+两台实例**各自独立网络命名空间，容器内都监听 25575 也不会冲突**，所以完全不需要为了 RCON 去改 `docker.ports`
+（改端口要走 `instance/update` + 重启 daemon，成本高）。WSL 与 docker 同栈，直接连容器 IP 即可：
+
+```bash
+# 容器名 = MCSM-<uuid 前 6 位>；IP 每次现解，不要复用上一轮记下的值
+wsl.exe -d Ubuntu -e sh -c "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' MCSM-8A932D"
+# 再用 WSL 里的 python3 + scripts/rcon.py 打 <IP>:25575
+```
+
+🔴 **两台实例的 IP 只差末位（如 `172.18.0.6/.7`），串台不会报错只会「串到另一台」**：
+给 Folia 发命令却打到 Paper 上，返回的 `list`/`tps` 看起来完全正常，于是验证结论整个错位。
+纪律：**每个实例各自 `docker inspect` 现解 IP → 打印出 `容器名 → IP` 对照 → 再发包**，
+并在汇报里写出「命令打在哪个容器上」。
+
+🔴 **`docker ps --filter publish=25575` 为空 ≠ RCON 没开**：该过滤器只匹配**已发布到宿主**的端口，
+容器内监听但未发布时恒为空。判断 RCON 是否可用只看 `server.properties` 的 `enable-rcon` + 一次真实认证包。
 
 ## 4. 局域网放行：Windows 防火墙 ≠ Hyper-V 防火墙
 

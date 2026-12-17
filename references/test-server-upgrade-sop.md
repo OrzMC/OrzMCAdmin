@@ -362,7 +362,8 @@ orzmc-upgrade-YYYYMMDD/
 2. 🟡 **报告里的旧版本号不可信**：本轮 SCore 实为 `5.26.10.20`（巡检报告写 `5.26.10.17`），按报告名去 Move 直接 `[skip missing]` → **升前一律 `ls` 实读文件名**。
 3. 🟡 **OrzMC 有启动自更新**：paper 侧 `1.0.29-dev.427` 启动后自动升到 `1.0.30`，不必手工投递；Exaroton 端不会自更新（平台无更新源），**必须手工上传**。
 4. 🔴 **PowerShell 脚本一律纯 ASCII**（一天内踩两次）：`…` `→` 全角括号等字符经 SSH 下发后按 GBK 解析 → 字符串引号失衡，报一串 `表达式或语句中包含意外的标记`，报错位置与真正原因毫无关系。脚本里不要输出中文。
-5. 🟢 冷启动基线更新：paper **94–109s**、folia **102–107s**、Exa **37s**（判定 `Done (` 要用本次新落的日志，别看滚动缓冲）。
+5. 🟢 冷启动基线更新：paper **94–109s**、folia **102–107s**、Exa **37s**。
+   🔴 **判 `Done (` 必须切出「本次启动」那一段**：`open` 之后 `latest.log` 里仍是**上一轮**的 `Starting minecraft server version` + `Done (`，直接 `grep "Done ("` 会**立即命中旧行**、报「Done in 0s」的假成功。正确写法：`body.split("Starting minecraft server version")[-1]` 里再找 `Done (`，或停服前记下行数/mtime 只看新增部分。
 6. 🟢 **Exaroton 升级后不必改 Geyser 配置**：平台用环境变量覆盖 `transport` / 端口 / `advertise-addresses`（详见 `nethernet.md §5.6`），文件里的值只是静态声明；验收以「`<域名>:19132` 返回 308 → 跟随 HTTPS 得 `/v1/join` 200」为准。
 
 ## 2k. 跨大版本线 + 代理侧 Geyser 的一轮（**实例保持停止**时的验收口径）
@@ -387,6 +388,41 @@ orzmc-upgrade-YYYYMMDD/
 **跨大版本线（Folia 26.2 → 26.3）必须同时给出回滚路径**：`start.sh` 取 `sort -V | tail -1`，所以回滚 = 删新版核心 jar + 把 `upgrade-bak-<日期>/<旧核心>.jar` 移回根目录，无需改启动命令。跨线前用 Modrinth `game_versions` 逐件核对 folia 侧插件是否声明新版本线；查不到声明的（如 GP3D / EssentialsC / SimpleLogin）单独列成「启动时重点观察项」，不要默认它们能用。
 
 **Exaroton 写文件的定型流程**（离线校验写在脚本里，别靠记忆）：脚本开头断言 `GET /v1/servers/{id}` 的 `status == 0`，否则直接退出不写；`PUT /files/data/plugins/<name>.jar/`（body=裸字节）→ `GET` 回读 sha256 比对 → `DELETE /files/data/plugins/<旧名>.jar/` → `GET /files/info/plugins/.` 复核列表。
+
+## 2l. 2026-11-26 实录（第七轮：三端全量 + 打包放 S: 盘；**宿主 Windows 直接改文件的最短路径**）
+
+> 触发：老板「检查最新核心插件 → 全量升级 → 确认没问题 → 打包放 S: 盘手动同步生产」。三实例停服时 0 玩家。
+
+| 端 | 升级项 | 验证 |
+|:--|:--|:--|
+| papermc-test | Paper **26.3-258 → 262**、Geyser **b1306→b1310**、LuckPerms **5.5.91→5.5.92**、Via 双件 **5.12.2→5.12.3** | ✅ `Paper 26.3-262-main@827eeeb`、`Done (102.748s)` |
+| folia-test | Folia **26.3-26 → 28**（核心本已在 26.3 STABLE 线）、Geyser、LuckPerms、Via 双件、**GP3D 19.0.5→19.2.0**、EssentialsC **4.3.5→4.3.6**、EE **3.26.11.15→.20** + SCore **5.26.11.15→.20**（成对）、OrzMC **dev.438→441**、**RealTime 0.1.0→0.4.0**（paper 早已 0.4.0）、WorldGuard **7.0.19→7.0.21** | ✅ `Folia 26.3-28`、`Done (99.375s)` |
+| orzmc-velocity | 核心 **4.3.1-45 不动**（4.3.2 仅 SNAPSHOT）、**Geyser-Velocity b1306→b1310** | ✅ `Done (9.59s)`、`geyser 2.12.1-b1310`、`Built-in signaling started on http://0.0.0.0:19132`、`Done (6.363s)` |
+| 入口验收 | 25565 status ping（协议 775，MOTD 正常）、NetherNet 19132、网页 18443 全绿；代理容器内 `/dev/tcp/MCSM-716c2f:25565`、`MCSM-8A932D:25565` 均 OK |
+
+**🔴 关键认知：实例内的 `Geyser-Spigot` 在 Velocity 转发下会自我禁用**——日志 `This server appears to be running behind a Velocity proxy! Remove the Geyser plugin from this server` → `Disabling Geyser-Spigot`。升级前后的归档日志一致（非回归）。**基岩真正入口 = 代理侧 `Geyser-Velocity`**，所以：① 实例内 Geyser jar 升不升都不影响基岩；② 升 Geyser 必须升代理侧那个，并重启 velocity；③ 验收看代理日志的 `Built-in signaling started on ...:19132`，别看实例日志。
+
+**宿主 Windows 直接改文件（无需 scp，本轮全程如此，最快）**：
+- 停/启：`POST /api/protected_instance/stop|open?apikey=&daemonId=&uuid=`；状态查 `GET /api/instance?apikey=&daemonId=&uuid=`（`status` 0=停 3=运行；**没有 `/api/instance/list`**，该路由 404，实例清单读 `InstanceConfig/*.json` 文件名即 uuid）。
+- apiKey：`E:/orzmc/mcsmanager/web/data/User/*.json` 的 `apiKey`（`userName==admin`）；daemonId 取自 `GET /api/service/remote_services_list?apikey=` 的 `data[0].uuid`（面板 `mcs.{SERVER_NAME}.cn`，即本机 `23333`）。
+- 改文件前必须 status=0（JVM 锁 jar）；改完 sha256 回读再起服。
+- 串行起服：paper `Done` → folia `Done` → 最后 velocity。
+
+**本轮新增坑**：
+1. 🔴 **`curl -K <config>` 的 `output = "C:\..."` 会把反斜杠当转义吃掉** → 文件落到当前目录且名字变成 `C:Users...` 拼串。Windows 上写 curl 配置用**正斜杠** `output = "C:/Users/.../x.jar"`，或直接 `cd` 到目标目录 + 只写文件名。
+2. 🔴 **`SHA256SUMS.txt` 必须是 LF**：Windows Python `open(...,"w")` 默认 CRLF → `sha256sum -c` 全部 `FAILED open or read`。写盘加 `newline="\n"`。
+3. 🟡 **注册/升级插件名带版本号时，旧件必须 Move 出 `plugins/`**（本轮 11+4 件全 Move 到 `upgrade-bak-20261126/`，回滚即移回）。
+4. 🟡 **paper 侧 RCON 25575 自 11-15 起一直 ConnectionRefused**（探针静默项，非本轮引入）；`orzmc_entry_probe.py` 全绿时**不打印任何东西**，只看退出码会误判「无输出=没跑」，要看 `~/AppData/Local/hermes/logs/orzmc-entry-probe.log`。
+5. 🟡 **`~/AppData/Local/hermes/scripts/*.py` 全是转发 stub**，真源在技能 `scripts/`；stub 被 import 时会静默 `SystemExit` → 直接跑技能目录下的真源。
+
+**S: 盘交付布局（沿用 11-23 的扁平风格，比 §2g 的按版本线分组更直观）**：`S:/orzmc-upgrade/upgrade-YYYYMMDD/` 下 `core/`（paper+folia 核心，留档/兜底）、`plugins-paper/`（该实例当前全部插件）、`plugins-folia/`、`plugins-velocity/`（代理侧 Geyser）、`SHA256SUMS.txt`、`MANIFEST.md`（旧→新对照 + 全量 sha256）、`README.md`（生产 Exaroton 同步步骤 + 回滚）；同目录再打一个 `upgrade-YYYYMMDD.zip`（内层首层目录同名）。本轮 54 jar / 406MB，zip 380MB，`sha256sum -c` 54/54 OK。
+
+## 2m. 后续轮次补充口径（提炼，非实录）
+
+- **代理侧 `Geyser-Velocity` 换 jar ≠ 生效**：文件层换完必须重启 velocity（面板实例重启 / 容器重启）。若当前拿不到重启权限，**报告里必须写成「jar 已换、待重启生效」并单独列为待办**，不能并入「已升级」清单——否则基岩仍跑旧 build 而无人知情。
+- **S: 盘交付件按「生产实际需要的端」裁剪**：生产无代理时只放 `core/paper/` + `plugins/paper/`，不要把 folia/velocity 档塞进去（避免老板误传）。`MANIFEST.md` 逐件 sha256 + 「本批不动」的判定依据；`README.md` 写操作步骤 + 验收日志关键字 + 回滚件路径。
+- **Windows 宿主打包 zip 用 `powershell -NoProfile -Command "Compress-Archive -Path '<dir>\*' -DestinationPath '<zip>' -Force"`**（git-bash 里没有 `zip`）；打完 `ls -l` 核大小，并 `find` 列出内层文件确认结构。
+- **同一天已有包目录（如周一流水线投的 `upgrade-YYYYMMDD/`）就地扩充**，不要新建 `upgrade-YYYYMMDDb/`：`MANIFEST.md` 重写为全量清单（含流水线已投的核心），让「包内容 = 当日实际部署件」这一点唯一可查。
 
 ## 3. 机制与坑
 

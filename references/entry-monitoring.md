@@ -2,7 +2,9 @@
 
 > 适用：本机 Windows Hermes 上的 `orzmc_entry_probe.py` —— 2026-11-17 起它作为 **`orzmc-watchdog`**（`330d431ac384`，每 5m）的
 > `tick%6==0` 段运行，约 30m 一次（此前是独立 job `orzmc-entry-probe` `f198dd2a7e95`，已并入删除）；
-> 以及 `orzmc_weekly_patrol.py`（cron `orzmc-weekly-patrol`，周一 09:15）。
+> 以及 `orzmc_weekly_patrol.py`（cron `orzmc-monday-report` 第 4 段，周一 09:15；也可单跑）。
+>
+> 🔴 **2026-12-14 起「入口」的兜底不是 hub 而是等待屋**：paper/folia 大概率处于休眠（面板 `status=0`），玩家仍能连 25565 进 Limbo 等待厅，因此「后端没起」**不再等于入口故障**；入口探针只判 velocity/25565/19132/网页是否可达，休眠实例按 💤 报（见 `on-demand-sleep-wake`）。
 > `%LOCALAPPDATA%\hermes\scripts\`，状态/日志在 `%LOCALAPPDATA%\hermes\{state,logs}\`。
 
 ## 1. 探针检查项与「三层」语义
@@ -17,7 +19,7 @@
 
 要点：
 - 引擎层不可用时若继续往下探，会得到 6–7 项全红（同一根因），一屏噪音掩盖真信息 → **先判引擎、后判端口**。
-- 实例容器 `missing` 是**正常形状**：MCSManager 以 `--rm` 跑实例，停服即删容器（见 `docker-service-lifecycle.md` §3）。所以「`docker ps -a` 里连容器都没有」≠ 被误删，只说明实例未运行。
+- 实例容器 `missing` 是**正常形状**：MCSManager 以 `--rm` 跑实例，停服即删容器（见 `docker-service-lifecycle.md` §3）。所以「`docker ps -a` 里连容器都没有」≠ 被误删，只说明实例未运行（2026-12-14 起这是**常态**：空载 5min + 起步 10min 后由 OrzMCLobby 主动 stop）。
 - `docker inspect` 超时要短（12s 一档）；两处都超时就按引擎层处理，别把 cron 一次跑成 30s+ 的挂起。
 
 ## 2. 退出码纪律（no_agent 脚本通用）

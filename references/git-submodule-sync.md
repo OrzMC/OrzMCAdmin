@@ -73,6 +73,25 @@ git diff <branch> main --name-status | grep '^D'    # 空 = 安全；非空 = �
 #       远端同名分支 git branch -r | grep <name> 已消失 = GitHub 合并后自动删除（正常）
 ```
 - 删除前先确认远端无同名分支：`git branch -r | grep <name>`；删除用 `git branch -D`（强删需用户确认）
+
+### 逐行包含性验证（比文件级 `grep '^D'` 更细，跨仓库批量清理时用这个）
+
+文件级判据在 main 侧**改过名/挪过位置**时会误报「分支有独有内容」而不敢删。落到行级：
+
+```bash
+# 分支相对 main 的净新增行（只留 + 行正文）
+git diff origin/main...<branch> -- <path> | grep '^+' | grep -v '^+++' | sed 's/^+//' > $TMPDIR/added.txt
+# 逐行在 main 里找，命中数 == 总行数 才能删
+wc -l < $TMPDIR/added.txt
+git show origin/main:<path> | grep -Fxf $TMPDIR/added.txt | wc -l
+```
+
+实测：两个 fix 分支各 24 / 3 条新增行，在 `origin/main` **缺失 0 条**（squash 后 hash 不同、内容已在主干）→ 安全删除；
+PR 状态可回头用 `gh pr view <n> --json state,mergeCommit` 佐证。**批量清多个仓库时先跑这个判据再动手**，
+别按「分支看着没用」删。
+
+**别把真 PR 当垃圾分支删**：`dependabot/*`、`renovate/*` 是带着 open PR 的待合并项（可能已开数月仍有价值），
+清理只针对「已合并 PR 遗留的 `chore/*` / `fix/*`」；拿不准就 `gh pr list --head <branch> --state all` 查一眼再定。
 - 分支删除后提交对象仍在 git 对象库（`git cat-file -t <sha>` 仍返回 commit）——找回可用 reflog/对象库，无需恐慌
 
 ## 独立 clone 去重：统一用子模块维护（2026-08-19 实测）

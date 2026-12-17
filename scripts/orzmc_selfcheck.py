@@ -20,17 +20,20 @@
     1 技能          SKILL.md version / 技能文件数 / skill_self_check.py 结论
     2 cron          job 数、名称、enabled、last_status、next_run；挑出异常项
     3 交付目录      deliver_dir() 命中级别 + 真写一个临时文件再删（非交互会话看不到 S: → ℹ️ 不计告警）
-    4 实例状态      容器 velocity/caddy/easybot 应 Up；MCSM 实例 velocity/paper/folia 应运行中（面板 API status=3）
+    4 实例状态      容器 velocity/caddy/easybot 应 Up；MCSM 实例 velocity 应运行中，paper/folia 允许休眠
+                    （OrzMCLobby 按需睡醒：空载 5 分钟 + 起来满 10 分钟 → 面板 stop；玩家进服自动唤醒）
     5 入口端口      25565 / 19132 真连（实例停止时由代理监听）
     6 版本基线      实例 jar 文件名 vs SKILL.md 记的基线（只比对，不改动）
     7 工具链        jdk25 java / gradle / node / git（JAVA_HOME 全局配置状态读注册表真值）
     8 报告新鲜度    E:/orzmc/reports 最近 3 个文件；>8 天无新报告 = ⚠️
 
 判定口径（老板定）：
-    * **实例判活以面板 API 为准**（ADR-042 后 paper/folia 常驻运行）：apikey 从面板 web 数据目录
-      `E:/orzmc/mcsmanager/web/data/User/*.json`（permission==10）现读，不写死；status 语义实测
-      0=停止、3=运行中。API 不可用时降级为 ℹ️ 并跳过实例判定（不误报）。**绝不自动拉起实例**。
-    * **JAVA_HOME 已在 Windows 用户级全局配置**（`E:\orzmc\tools\jdk25`，用户 Path 含 `%JAVA_HOME%\bin`）
+    * **实例判活以面板 API 为准**（2026-12-14 起 paper/folia **按需睡醒**，常驻运行的只有 velocity）：
+      apikey 从面板 web 数据目录 `E:/orzmc/mcsmanager/web/data/User/*.json`（permission==10）现读，不写死；
+      status 语义实测 0=停止、3=运行中。paper/folia 的 `status=0` 是**正常休眠**（等待屋会在玩家进服时唤醒），
+      不算故障；只有「运行中且长时间 0 人在线」才判 ⚠️（说明休眠逻辑失效）。API 不可用时降级为 ℹ️
+      并跳过实例判定（不误报）。**绝不自动拉起实例**。
+    * **JAVA_HOME 已在 Windows 用户级全局配置**（`E:/orzmc/tools/jdk25`，用户 Path 含 `%JAVA_HOME%/bin`）
       → 第 7 项按 ✅ 报，真值读注册表（进程 env 可能是设置之前起的、没继承）；已运行进程需重启才继承，
       脚本内仍显式注入给子进程更稳。
 
@@ -77,16 +80,18 @@ EXPECT_RUNNING = ["orzmc-velocity", "orzmc-caddy", "orzmc-easybot"]
 DAEMON_CONTAINER = "orzmc-mcsmanager-daemon"
 ENTRY_PORTS = [(25565, "Java 入口"), (19132, "基岩入口")]
 
-# 版本基线：与 SKILL.md「第九轮升级后基线（当前权威）」一致。只比对，绝不改动实例文件。
+# 版本基线：与 SKILL.md「2026-12-14 基线（当前权威）」一致。只比对，绝不改动实例文件。
 # (实例, 说明, 文件名正则, 期望版本)
 BASELINE = [
-    ("paper", "Paper 核心", r"^paper-(.+)\.jar$", "26.3-257"),
-    ("paper", "Geyser-Spigot", r"^Geyser-Spigot-b?(.+)\.jar$", "1306"),
-    ("folia", "Folia 核心", r"^folia-(.+)\.jar$", "26.3-26"),
-    ("folia", "Geyser-Spigot", r"^Geyser-Spigot-b?(.+)\.jar$", "1306"),
-    ("folia", "ExecutableEvents", r"^ExecutableEvents-(.+)\.jar$", "3.26.11.15"),
-    ("folia", "SCore", r"^SCore-(.+)\.jar$", "5.26.11.15"),
+    ("paper", "Paper 核心", r"^paper-(.+)\.jar$", "26.3-277"),
+    ("paper", "Geyser-Spigot", r"^Geyser-Spigot-b?(.+)\.jar$", "1316"),
+    ("folia", "Folia 核心", r"^folia-(.+)\.jar$", "26.3-31"),
+    ("folia", "Geyser-Spigot", r"^Geyser-Spigot-b?(.+)\.jar$", "1316"),
+    ("folia", "ExecutableEvents", r"^ExecutableEvents-(.+)\.jar$", "3.26.11.28"),
+    ("folia", "SCore", r"^SCore-(.+)\.jar$", "5.26.11.28"),
     ("velocity", "Velocity 核心", r"^velocity-(.+)\.jar$", "4.3.1-45"),
+    ("velocity", "OrzMCLobby", r"^OrzMCLobby-(.+)\.jar$", "1.5.0"),
+    ("velocity", "LimboAPI", r"^limboapi-(.+)\.jar$", "1.2.0-lightfix"),
 ]
 INSTANCE_UUIDS = {"paper": PAPER_UUID, "folia": FOLIA_UUID}   # velocity 走 velocity_dir() 动态解析
 
@@ -410,6 +415,24 @@ def chk_deliver():
 
 
 # ---------------------------------------------------------------- 4 实例状态
+IDLE_MANAGED = (PAPER_UUID, FOLIA_UUID)      # OrzMCLobby 按需睡醒：允许 stop，只在「该睡没睡」时告警
+IDLE_GRACE_MIN = 20                          # 空载容忍：睡眠阈值 5 分钟 + 最小存活 10 分钟 + 面板 stop 延迟
+
+
+def instance_uptime_min(uuid):
+    """实例容器（MCSM-<uuid 前 6 位>）已运行分钟数；拿不到返回 None（不告警）。"""
+    cname = "MCSM-" + uuid[:6]
+    rc, out = run(docker_argv() + ["inspect", "-f", "{{.State.StartedAt}}", cname], timeout=30)
+    if rc != 0 or not out.strip():
+        return None
+    import datetime as _dt
+    try:
+        started = _dt.datetime.fromisoformat(out.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (_dt.datetime.now(_dt.timezone.utc) - started).total_seconds() / 60.0
+
+
 def chk_instances():
     ev = []
     level = "ok"
@@ -434,7 +457,7 @@ def chk_instances():
 
     # MCSM 实例跑在 daemon 容器里（不是独立 docker 容器）→ 状态以面板 API 为准（0=停止、3=运行中）
     inst_list = mcsm_instances() if mcsm_instances else []
-    ev.append("MCSM 实例（面板 API status）：")
+    ev.append("MCSM 实例（面板 API status=3 运行 / 0 停止；paper/folia 允许休眠）：")
     if not inst_list:
         ev.append("  ℹ️ 面板 API 不可用（apikey 读不到 / HTTP 失败）→ 跳过实例判定，不计告警")
     else:
@@ -443,11 +466,30 @@ def chk_instances():
             nick = it.get("nickname") or it["uuid"][:8]
             st = it.get("status")
             running = str(st) == "3"
-            root = INSTANCE_ROOT / it["uuid"]
+            uuid = it["uuid"]
+            root = INSTANCE_ROOT / uuid
             cores = sorted(p.name for p in root.glob("*.jar")) if root.is_dir() else []
             # 面板占位记录：昵称仍是 Undefined、目录里没有任何 jar/文件（实测 5 个空壳，删不掉也不该算故障）
             if str(nick).strip() in ("", "Undefined", "None") and not cores:
-                phantoms.append(it["uuid"])
+                phantoms.append(uuid)
+                continue
+            if uuid in IDLE_MANAGED:
+                # 按需睡醒：停止是正常态；运行中才检查「空载该睡没睡」
+                if not running:
+                    ev.append("  ✅ %-18s 休眠中（按需唤醒，玩家进服由等待屋自动 open）" % nick)
+                    continue
+                players = (it.get("info") or {}).get("currentPlayers")
+                up = instance_uptime_min(uuid)
+                detail = "运行中｜玩家=%s｜已运行%s" % (
+                    players if players is not None else "?",
+                    ("%d 分钟" % up) if up is not None else "?")
+                idle_stuck = (players == 0) and (up is not None) and (up > IDLE_GRACE_MIN)
+                ev.append("  %s %-18s %s" % ("⚠️" if idle_stuck else "✅", nick, detail))
+                if idle_stuck:
+                    ev.append("       ⚠️ 空载 %d 分钟仍未休眠（阈值 5 分钟 / 最小存活 10 分钟）"
+                              "→ 查 /orzmclobby status、velocity 日志与面板 stop 权限" % up)
+                    if level == "ok":
+                        level = "warn"
                 continue
             ev.append("  %s %-18s %-8s %s"
                       % ("✅" if running else "❌", nick,
@@ -462,14 +504,42 @@ def chk_instances():
         if phantoms:
             ev.append("  ℹ️ 面板占位记录 %d 个（昵称 Undefined、目录空，不计告警）：%s"
                       % (len(phantoms), ", ".join(u[:8] for u in phantoms)))
-        # 代理插件（ADR-042：面板上传，缺失即 warn）
+        # 代理插件 + 等待屋（等待屋是唯一兜底入口，缺失/配置错等于玩家连不进来）
         vd = velocity_dir() if velocity_dir else None
         if vd:
             miss = [n for n in ("EaglerXServer.jar", "Geyser-Velocity.jar")
                     if not (vd / "plugins" / n).is_file()]
+            if not list((vd / "plugins").glob("OrzMCLobby-*.jar")):
+                miss.append("OrzMCLobby-*.jar")
+            if not list((vd / "plugins").glob("limboapi-*.jar")):
+                miss.append("limboapi-*.jar（等待屋依赖）")
             if miss:
                 ev.append("  ⚠️ Velocity 插件缺失（应在面板上传）：%s" % ", ".join(miss))
                 level = "warn" if level == "ok" else level
+            lb_root = vd / "plugins" / "OrzMCLobby"
+            cfg_path = lb_root / "config.yml"
+            if not cfg_path.is_file():
+                ev.append("  ⚠️ OrzMCLobby/config.yml 缺失（插件会用内置默认：不启停、只兜人）")
+                level = "warn" if level == "ok" else level
+            else:
+                cfg_txt = cfg_path.read_text(encoding="utf-8", errors="replace")
+                tgt = "targets: []" in cfg_txt
+                probs = []
+                if tgt:
+                    probs.append("targets 为空（当前 = 只兜人、不睡不醒）")
+                if PAPER_UUID not in cfg_txt:
+                    probs.append("targets 里没有 paper 的 uuid")
+                if "waitingRoomMaxWaitSeconds" in cfg_txt:
+                    m = re.search(r"^waitingRoomMaxWaitSeconds:\s*(\d+)", cfg_txt, re.M)
+                    if m and int(m.group(1)) < 600:
+                        probs.append("waitingRoomMaxWaitSeconds=%s 低于 600（后端冷启动约 100s，留余量）" % m.group(1))
+                if not (lb_root / "secrets.yml").is_file():
+                    probs.append("secrets.yml 缺失（wake/sleep 的 ${secret:panelKey} 取不到）")
+                if probs:
+                    ev.append("  ⚠️ 等待屋/睡醒配置：%s" % "；".join(probs))
+                    level = "warn" if level == "ok" else level
+                else:
+                    ev.append("  ✅ OrzMCLobby 配置：等待屋 + 按需睡醒已就绪（targets 含 paper）")
     return {"level": level, "evidence": ev}
 
 
@@ -545,7 +615,7 @@ def chk_baseline():
             elif not same:
                 mismatches.append("%s %s 实测 %s ≠ 基线 %s（%s）" % (inst, label, ver, expect, fname))
                 level = "warn"
-    ev.append("口径：只读文件名比对，不改动实例；基线来源 = SKILL.md「第九轮升级后基线」")
+    ev.append("口径：只读文件名比对，不改动实例；基线来源 = SKILL.md「2026-12-14 基线」")
     if mismatches:
         ev.append("不一致清单：")
         ev.extend("  · " + m for m in mismatches)
