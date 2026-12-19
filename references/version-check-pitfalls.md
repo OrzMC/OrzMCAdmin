@@ -39,7 +39,17 @@
 
 1. 不复述报告数字 —— 先重跑 `mc_version_check.py` 取当前真值（报告可能已过期）。
 2. 只把 `➖本地` 的行列为本地构建，`➖稳定` / 未部署 各单列一档并说明性质。
-3. 通道归属以脚本 `CHANNEL` 为准：`local` = 本地打包（EzShops / LoginSecurity / DeathChest / GetMeHome），`stable` = 无渠道第三方（BackOnDeath / Vault）—— 后者绝不是本地构建。
+3. 通道归属以脚本 `CHANNEL` 为准：`local` = 本地打包（LoginSecurity / DeathChest / GetMeHome；**EzShops 已回官方版，归 `github`**），`stable` = 无渠道第三方（BackOnDeath / Vault）—— 后者绝不是本地构建。
+
+## 插件从自建 fork 换回官方版：`CHANNEL` 必须同步改（否则静默漏报升级）
+
+一个插件从「自建 jar / 本地打包」改回跟上游 Release 时，`mc_version_check.py` 里有两处硬编码会把它永久钉在「不提示升级」档：
+
+- `CHANNEL["<Plugin>"] = "local"` → 该行永远输出 `➖本地`，**上游发新版本也不会出现在 ⚠️ 里**；改为对应渠道（GitHub Release 用 `github` 并补 `latest["<Plugin>"] = api.github.com/repos/<owner>/<repo>/releases/latest` 的 `tag_name`）。
+- `FNAME_NAME["<Plugin>"] = "<Plugin>-<旧版本>.jar"` → 升级后文件名不匹配会变成「未部署」+ 未识别 jar 告警；改成当前文件名（前缀兜底 `PREFIX_NAME` 也能挡，但精确表优先）。
+
+验收 = 实跑一次脚本看到 `2.6.1  2.6.1  ✅` 这一行（部署侧与渠道侧都对上），不是只看 diff。
+同一轮改的还有技能/仓库侧引用：见 `plugin-fork-upstream-pr.md` §10。
 
 ### 回答「哪些是本地构建」时还要补的两类盲区
 

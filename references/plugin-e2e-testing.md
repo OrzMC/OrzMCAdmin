@@ -93,4 +93,4 @@
 
 - 功能测试用例（28 项）：插件仓库 `plugin/docs/test-cases.md`
 - 端到端测试报告：插件仓库 `plugin/docs/e2e-test-report-20260806.md`
-- 验收报告（技能内）：`references/orzmc-acceptance-20260806.md`
+- 验收报告（技能内）：`references/archive/orzmc-acceptance-20260806.md`

@@ -91,7 +91,7 @@
 - `scripts/gen_perm_commands.py`：从权限权威文档生成 LP 命令清单（方案①：文档唯一权威）
 - `references/permission-impl.md`：插件默认开启权限盘点清单
 - `references/permission-impl.md`：Bootstrap 校正模式（LP 5.5 API 细节）
-- `references/context-trap-case-study.md`：上下文陷阱完整根因链
+- `references/archive/context-trap-case-study.md`：上下文陷阱完整根因链
 - `references/permission-impl.md`：LP API 直调（类加载三连坑/saveUser/AMBIGUOUS_CALL——从 paper-plugin-development 迁入）
 - `scripts/scan_default_perms.py`：扫描 default:true 权限
 - `scripts/rcon_batch.js`：RCON 批量执行（2 字节 padding 协议，85 条 ≈ 30 秒）

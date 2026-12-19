@@ -43,12 +43,12 @@ echo "$SID" > /tmp/pi_session_<topic>.txt  # 存 id 供后续 --session-id 续�
 /usr/local/bin/pi -p --session-id "$SID" "$(cat /tmp/brief_pi_<topic>.md)"
 ```
 ⚠️ **必须经 `.sh` 文件启动**：裸内联 `pi -p "$(cat brief.md)"` 会把巨型 payload＋`$( )` 一起塞进
-terminal → 踩 Hermes 解析门禁（见 `macos-bash-scripting/references/hermes-command-execution-pitfalls.md` §1）。
+terminal → 踩 Hermes 解析门禁（见 `macos-bash-scripting/（历史文档，未随技能分发）` §1）。
 
 **③④ 观察到的正常现象**：首跑打印 `Warning: No project session found with id '<uuid>'; creating a new session with that id.` —— **不是错误**，是固定 id 建会话。单任务耗时约 **1.5–3 分钟**（本机 deepseek-v4-flash），用 `notify_on_complete` 别轮询。
 
 **⑤ 复验纪律（本会话重复两次都抓到差距点）**：pi 的自报会附它自己跑的测试输出，但**仍必须 Hermes 亲自**：
-`python3 -m unittest discover -s scripts/tests -t .`（对比基线条数）+ 真实环境 dry-run + **读改动的源码**（删除/安全类脚本逐行看门禁）+ 部署副本 `md5` 同源。见 `hermes-cron-ops/references/no-agent-job-authoring.md` §五「验收演练 recipe」。
+`python3 -m unittest discover -s scripts/tests -t .`（对比基线条数）+ 真实环境 dry-run + **读改动的源码**（删除/安全类脚本逐行看门禁）+ 部署副本 `md5` 同源。见 `hermes-cron-ops/（历史文档，未随技能分发）` §五「验收演练 recipe」。
 
 ## PR 合并流程（老板定，2026-08-29）
 

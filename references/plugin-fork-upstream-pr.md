@@ -123,6 +123,8 @@ gh release download v<ver> -R <up> -p "*.jar" --clobber -D /tmp/<x>
 4. **历史文档不要改**：`RELEASES.md` 里的旧 SHA 记录是已发版快照，改了等于篡改历史，留着。
 5. **技能文档要一起收口**：把自建/子模块构建文档标题改「已退役」并在路径行标注已移除；结论文档写清「fork 已删 / 已归档」。改的是本机真源 → 走 §11 发布流才进得去 `OrzMCAdmin` 与 monorepo 子模块。
 6. **本机临时物清理**：`E:/tmp` 下的 worktree、下载的 jar 目录、备份目录、为构建下载的 Maven 一起删；`rm -rf` 报 `Device or resource busy` 是因为当前 shell cwd 在里面——`cd /` 再删。
+7. **版本巡检脚本的渠道要改**：`CHANNEL["<Plugin>"]` 从 `local` 改成官方渠道并补 `releases/latest` 查询 + `FNAME_NAME` 改到现文件名，否则它继续按「本地打包」跳过比对，上游再发版也不报警（细则与验收 → `version-check-pitfalls.md`）。
+8. **收尾要扫的「非仓库」面**（漏一处就留一个假活口）：`~/Downloads` 里旧版 jar、实例 `plugins/<Plugin>/` 下升级期的 `config.yml.bak-<日期>` 备份（确认现行配置已是目标值再删，删的是备份不是数据目录）、`hermes/skill-repo` 之类的陈旧技能克隆。**`plugins/<Plugin>/` 里的 `config.yml`/`messages`/`shop/` 是运行数据，保留不动**；`sellwand-usage.yml` 这类运行时文件首次用时才生成，首启后没有不是残留。扫描结论要按「已清 / 有意保留（历史快照·存档文档·运行数据）/ 待授权」三档给。
 
 ## 11. 技能改动的发布流
 
