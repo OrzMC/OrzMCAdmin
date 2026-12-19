@@ -41,4 +41,4 @@
 
 ## 支持文件
 
-- `references/tpbow-ray-teleport.md`：传送弓射线传送完整案例（根因/方案演进/API 坑/bot 测试/RCON 协议）
+- `（历史文档，未随技能分发）`：传送弓射线传送完整案例（根因/方案演进/API 坑/bot 测试/RCON 协议）

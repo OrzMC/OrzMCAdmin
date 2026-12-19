@@ -42,7 +42,7 @@ python mca_height_scan.py scan <dim_dir> [out.csv]   # 整维度扫描
 
 自包含 NBT+MCA 读取器，输出每个 chunk 的 sections 高度范围与调色板信息。
 
-**用途**：排查世界高度图异常——如 `Ignoring heightmap data ... expected: 37, got: 52`（见 `references/folia-experiment.md` 第 7 条：CustomWorldHeight 启用前后旧区块混存会导致此报错，无害但吓人）。用本脚本可实测目标区块实际高度范围，判断是「模板高度配置不一致」还是「世界内新旧区块混存」。
+**用途**：排查世界高度图异常——如 `Ignoring heightmap data ... expected: 37, got: 52`（见 `references/archive/folia-experiment.md` 第 7 条：CustomWorldHeight 启用前后旧区块混存会导致此报错，无害但吓人）。用本脚本可实测目标区块实际高度范围，判断是「模板高度配置不一致」还是「世界内新旧区块混存」。
 
 ## 已清理项对照（2026-09-11）
 
@@ -53,4 +53,4 @@ python mca_height_scan.py scan <dim_dir> [out.csv]   # 整维度扫描
 | `merge_worlds.py` / `compare_merges.py` / `scan_fast.py` / `height_analyze/mca_scan.py` | 前三个已归档为上面的 1/2/3；对比脚本 `compare_merges.py` 的职能被 `merge_worlds.py --verify` 覆盖 |
 | `bench-scripts/`（19 个阈值 sweep harness） | 数据与结论在上游 `docs/threshold-benchmark-report.md`，harness 为一次性 infra |
 | `smoke_out/`(1.4M)、`*.log`、`merge_v2_report.json` | 测试产物，无保留价值 |
-| `OrzMCAdmin/`（旧独立 clone） | 冗余：公共仓 `github.com/OrzMC/OrzMCAdmin` + 活跃同步副本 `~/AppData/Local/hermes/skill-repo/OrzMCAdmin`（`references/git-submodule-sync.md` 的「独立 clone 去重」先例） |
+| `OrzMCAdmin/`（旧独立 clone） | 冗余：公共仓 `github.com/OrzMC/OrzMCAdmin` + 活跃同步副本 `~/AppData/Local/hermes/skill-repo/OrzMCAdmin`（`references/archive/git-submodule-sync.md` 的「独立 clone 去重」先例） |

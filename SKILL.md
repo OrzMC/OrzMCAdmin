@@ -1,139 +1,155 @@
 ---
 name: orzmc
 description: "MC 运维唯一入口：三端服务器运维、升级、巡检与基岩支持。"
-version: 2.7.24
+version: 2.8.0
 author: Hermes Agent
 tags: [minecraft, papermc, server, maintenance, upgrade, plugin, exaroton, mcsm, luckperms, testing]
 platforms: [macos, linux, windows]
 required_commands: [java, curl, tar]
 ---
 
+
 # OrzMC Minecraft 运维（统一技能）
 
-> **技能治理（2026-08-11 用户决策，已合并）**：与 MC 运维强相关的技能一律**合并进本技能**维护迭代（references + scripts），不再单独立技能；新增强相关知识直接落这里。已合并：easybot-gateway-ops（→ references/easybot-gateway.md）、deployment-config-sync（→ references/config-sync.md）、git-submodule-sync（→ references/git-submodule-sync.md，OrzMC monorepo 子模块同步）、java-test-pitfalls（→ references/java-test-pitfalls.md，插件单测编译坑）、**ai-coding-agents（→ references/coding-agents.md，2026-08-29：编程交给 Claude Code 编排工作流 + 合并前一次 review 时机 + acceptEdits 坑）**、**grimac-config-tuning（→ references/grimac-tuning.md，2026-09-12：GrimAC 配置语义/官方文档获取/误报源对照/工具坑）**、**bukkit-plugin-testing（→ references/java-test-pitfalls.md，2026-09-12：Mockito 运行时陷阱/Bukkit mock 限制/Jacoco 覆盖率工作流）**、**paper-26-plugin-dev（→ references/plugin-build.md + references/papermc-tabcomplete-testing.md，2026-09-12：Brigadier 命令注册/迁移 8 坑/deprecation 清零）**；模组托管（minecraft-modpack-server）已清理，与原生 PaperMC 场景无关。
+> **技能治理（2026-08-11 用户决策）**：与 MC 运维强相关的知识一律落本技能（`references/` + `scripts/`），不再单独立技能。2026-12-19 已收编 `mcsm-instance-ops` / `velocity-plugin-dev` / `bedrock-raknet-diagnosis` / `orzmc-deploy-patterns` 四个独立技能。规则与发布流见 `references/skill-governance.md`、`references/skill-publish-flow.md`。
+>
+> **本 SKILL.md 只留决策路径**（速查 → 操作步骤 → Pitfalls → 验证）；专题知识一律在 `references/`，按下面的**主题分区索引**找。
 
-> **知识分类索引**：本 SKILL.md 只留决策路径；详细知识在 `references/`（后端 API 表 / Spark / 实体统计 / 机器人）：
->
-> | 主题 | 文档 |
-> |:--|:--|
-> | 本机服务器操作（创建/升级/备份/状态） | `references/local-backend.md` |
-> | Exaroton 云端（API 端点表 + 平台要点） | `references/exaroton-backend.md` |
-> | MCSM 面板（API 端点表 + 平台要点 + 适配器；**启动实例/改 docker 端口/开启 RCON 见 `references/mcsm-start-rcon.md`**；**调用姿势三坑见 §「调用姿势的三处硬坑」**） | `references/mcsm-backend.md` |
-> | **国内服 MCSM（线上，Windows Server 2022，API 403 只能人工）：启动日志期望值/常态告警/需留意项/外部实测验收/基岩排障顺序** | `references/domestic-mcsm-log-runbook.md` |
-> | **EasyBot IM 网关运维（docker 容器/健康检查/QQ token/投递诊断 API 版 `scripts/easybot_deliveries.py`；0.0.33 起投递记录在 messages 表；原 easybot-gateway-ops 技能合并）** | `references/easybot-gateway.md` |
-> | **部署配置同步（config drift 判定/fallback 判断/补键同步；原 deployment-config-sync 技能合并）** | `references/config-sync.md` |
-> | **技能发布流（本机真源 → 独立技能仓 `OrzMCAdmin` → monorepo 子模块 gitlink）：三级拓扑 / 发布脚本三模式 / 镜像白名单按扩展名逐项补齐 / enc+leak 门禁与「中止了怎么办」/ 改子模块的一次性迁移与审批纪律 / `gh pr` 的 `CLOSED+merged:true` 判读** | `references/skill-publish-flow.md` |
-> | **Git 子模块全量同步（OrzMC monorepo 20 子模块；默认分支探测/发布后指针/分支清理/独立 clone 去重；**普通目录转子模块后本机 clone 的收尾**——`git switch main` 会被残留的未跟踪目录挡住，先把目录 `mv` 让路再 `submodule update --init`，别用 `checkout -f`；指针落地验收三步 = `ls-tree` 为 `160000` + `submodule status` 无 `-` + 进子模块回读 `version:` 与本次新增文件；原 git-submodule-sync 技能合并）** | `references/git-submodule-sync.md` |
-> | **部署分层职责边界（老板问「deploy 子模块管什么、哪些要部署后手工做」）：monorepo 子模块分类表 / deploy 自动做的四块（编排·orzmc.sh·Eagler 运行时·防火墙）/ 明确不做的四类（面板实例·paper-global secret·TLS+DDNS+路由器·密钥值）/ 站点增量只落 `compose.site.yaml` / 部署后手工清单 11 项（含「备份默认没排期」）/ 运行态核对法（`docker inspect` 的 `project.config_files` 标签反查容器由哪棵树起、两棵树漂移用 `diff --strip-trailing-cr` 排除 CRLF 假差异）/ **§7 统一运行树：只从 Release 产物起容器（单个固定目录 `E:/deploy/orzmc` 原地覆盖升级、回滚靠 `_dl` 里的旧 tarball；**不用 `orzmc-current` junction、不留多版本目录**——试过被老板否掉，多一层无收益；迁移前先 `tar` 解包 + `diff -r --strip-trailing-cr` + sha256 三件取证；删旧克隆前核引用面（含 `docker ps --format` 带 `\r` 导致 inspect 循环静默归零的假阴性）；破坏性命令的免审批替代；**§8 磁盘清理分层**——程序目录整份不动、`caddy/data` 删了撞 Let's Encrypt 每域名每周 5 张配额、`world/`/`plugins/`/`libraries/`/`tools/` 不动，可删项先把清单与体积列给老板拍板；`du` 整树超时改后台写文件再 `read_file`（后台回执 Output 必为空≠失败））** | `references/deploy-layer-boundaries.md` |
-> | **Java 测试编译陷阱 + 单测运行时陷阱（Mockito 泛型捕获/SuppressWarnings 位置/CI warnings 清零；**2026-09-12 并入 bukkit-plugin-testing**：Mockito UnfinishedStubbing/Stub 顺序/argThat null/异步进行中模拟、Bukkit API mock 限制（Material.isSolid 依赖注册表、Vector.clone 返回 null）、Jacoco 覆盖率缺口定位工作流）** | `references/java-test-pitfalls.md` |
-> | **AI 编码智能体协作（编程交给 Claude Code + Hermes 编排；三模式/acceptEdits 坑/合并前一次 review；原 ai-coding-agents 技能合并）** | `references/coding-agents.md` |
-> | Spark 性能分析（命令/JSON/判断/踩坑） | `references/spark-analysis.md` |
-> | 快速实体统计（paper entity list / Spark / 计分板） | `references/entity-statistics.md` |
-> | 机器人玩家 Mineflayer（运维视角；开发细节见独立技能 `minecraft-bot-mineflayer`；**挂机脚本 stay-with-joker.js：5 bot 跟随真人玩家 + IPv4/IPv6 分流绕 per-IP 限制**） | `references/mineflayer-bot.md` |
-> | DeathChest 回归测试（死亡瞬间下线→物品丢失 ✅fix1；**动画 progress 越界卡服 ✅fix3 已合入 main 71d2571**；复现法见 ref） | `references/deathchest-regression.md` |
-> | **NetherNet 迁移（基岩新传输层：TCP 信令 + WebRTC/UDP；2.12 配置结构反编译实证 / A-B-C 三方案 / HTTPS 三做法 / 官方错误对照表 / 本机 Clash TUN 假阳性验证法；⚠️ 2026-10-27 基岩客户端停用 RakNet）。**关键实测（版本相关，勿照抄）**：**域名入口不强制 HTTPS** —— Geyser 2.12.1（build 1280）+ Bedrock 26.60 实测「域名 + `signaling.builtin.https` 留空」可正常进服（仅弹一次 TOFU 信任）；对 19132 做 TLS 探测，两端都是 ClientHello 后 EOF。**基岩连不上的真因优先查三处**：① UDP 端口未转发（TCP 通只说明信令通）② `advertise-addresses: []` 交给 STUN 猜地址（主机出网 IP ≠ 域名 A 记录时必挂）③ `transport: nethernet` 挡掉 26.40 之前的老客户端。配 HTTPS 的收益仅「免掉信任弹窗」。2026-10-20 纯 IP 全链路（`GET /v1/join` 200 → `POST /v1/join/<id>` 200 → DTLS 建连）在测试服验证通过；动态公网 IP 由 `scripts/nethernet_advertise_sync.py` + cron `orzmc-nethernet-advertise-sync`（15 分钟，静默）自动跟进 `advertise-addresses` | `references/nethernet.md` + `~/OrzMC/proxy/scripts/nethernet_check.py`（已并入 OrzMCProxy main，v1.1.0，退出码 0=可用/1=不可达/2=用法/3=降级；`--signal-port` `--scheme https` `--json` `--self-test` `--no-emoji`）；**2.12.1 权威键名表 / 单端口 vs both 语义 / 双协议验证矩阵（RakNet Pong、`GET /v1/join`、`POST` 401 是预期、匿名 STUN 不可作凭据、日志线程名区分传输层）→ 该文 §3 / §6.1**） |
-> | **Geyser 基岩支持（当前 offline 直连模式；floodgate 已回退 2026-08-05）** | `references/geyser-floodgate.md` |
-> | **「客户端能进哪些版本」判定（老板/玩家问版本范围时）：范围由入口插件而非服务端核心决定；三通道各读哪份真值（Java=ViaVersion/ViaRewind 协议类 + 减掉 block-versions、基岩=Geyser jar 版本串表 + `/v1/join`、网页=listeners.toml `[protocols]`）；回答模板与「上限=服务端版本」铁律** | `references/client-version-range.md` |
-> | **Eaglercraft 网页客户端接入（老板要「让网页版能进服」时）：先判有没有代理层（25565 回 Paper 还是 Velocity）；两路线 = EaglerXPaper（Paper 插件、双栈复用原端口、免代理）vs Velocity+EaglerXServer（退端口+转发）；双栈 `listeners.toml` 模板、TLS 两法二选一（Caddy `flush_interval -1` / 插件 `tls_config`）、101 验证、Netty 管道抢占与单人 fork 风险 **| `references/eagler-client-access.md` |
-> | **服务器列表展示（MOTD / 人数 / 图标）：三端真源表（velocity.toml `motd` MiniMessage、Geyser passthrough 继承、EaglerX `server_motd` 数组 + `&` 码）、老板定案的文案口径（品牌+多版本在首行、官网标语在次行、不写域名）、`show-max-players` 与 `sample-players-in-ping` 语义、改完必须 `docker restart orzmc-velocity`、三端验收法（Java 探针 flatten / 基岩 `GET /v1/join` 一次验全 / 网页 18443 需 `--resolve` 走 SNI）、**官网状态卡经 `api.mcstatus.io` 转发带来的两处失真：渐变被量化成 16 色 legacy 码（跨词渐变必错位 → 会被官网展示的那一行用 `<gold>` 单色）、`version.protocol` 恒返回 47 不可信（前端不得把协议号拼进版本标签）；「游戏内正确 ≠ 官网卡片正确」，颜色错乱先怀疑 API 转发而非站点 CSS** | `references/server-list-motd.md` |
-> | ~~**大厅（Hub）拓扑：先落大厅再进各子服**~~ 🔴 **2026-12-14 已退役（Hub 实例删除，入口=OrzMCLobby 等待屋）——本行只作历史方案与成本对照**：（判定 `[servers]`/`try` 是不是「lobby 就是主玩法服」、换乘一律用代理 `/server` 而非 Paper `transfer`（`velocity.command.server` 默认全员放行，无需装权限插件）、NanoLimbo **实测 100MB** / Paper 虚空大厅 0.8~1G / LimboAPI 纯插件 / LOOHP 单版本 四方案成本对照、**NanoLimbo 做不了建筑**、新实例不发布宿主端口、基岩+网页两处无客户端就只能写「未实测」）；**A 方案已落地实测**（面板实例 `Hub` + `orzmc-hub:65535` + `try=["hub","lobby"]` 双兜底、`dimension OVERWORLD` + `gameMode 3` + `infoForwarding MODERN`、`settings.yml` 全模板、验证三层证据 `[server connection] -> hub has connected` / `Player X connected [V26_3]` / 解包确认 `click_event`）。🔴 **`velocity.toml` 是 `$DATA_ROOT/.env`（`VELOCITY_SERVERS`/`VELOCITY_TRY`）的渲染产物，只改 toml 会被下次 `up` 抹掉**；改 `settings.yml` 文案禁止跨行贪婪正则（会吞掉下方 bossBar/title/infoForwarding 整段）；**C 方案已实现（代理内 LimboAPI 虚拟等待屋 + 就绪自动送回，Exaroton offline lobby 复刻，含存活探测三段式与无头探针验收天花板）→ 该文 §9** | `references/lobby-hub-topology.md` |
-> | **按需睡醒 / 等待屋（当前测试服入口架构，2026-12-14 权威）：** OrzMCLobby 1.5.0 + LimboAPI 替掉 Hub 实例；玩家进服先落 Limbo 等待厅、`ServerPing` 判空载 → 面板 HTTP `open`/`stop`；三处真值（`plugins/orzmclobby/config.yml` / `secrets.yml` / 面板实例配置）、日志口径与排障顺序、`status=0` 是正常休眠 | `references/on-demand-sleep-wake.md` |
-> | **EzShops 官方版 2.6.1（2026-12-17）：** 自建 jar 与 fork 均已退役（子模块已移除、无本地仓库）；2.6.1 已含我们提的 #103 Folia 调度修复；版本检查走 `ez-plugins/EzShops` releases/latest；两台实例都用 `teams-integration.enabled: true` | `references/ezshops-official-2.6.md` |
-> | **服务端选型：插件 / 模组 / 混合**（老板问「有没有能同时支持插件和模组的服务端」「单独支持模组的服务端」时）：结论口径（没有可上线的双修；hybrid 会切断多版本+网页+基岩）、Youer/Arclight/Cardboard/Sponge/Mohist 现状表、**自核可用性的五条端点**（Modrinth facets 计数 / NeoForge maven-metadata 过滤 beta / Forge promotions_slim.json 定上限 / Fabric meta / 单项目 `game_versions`；docs 站滞后以 maven·分支为准）、hybrid 六坑、挂 Velocity 后的 known-packs 协议坑（`-Dvelocity.max-known-packs=512` + `-Dpaper.disableChannelLimit=true` + ModPacketFix）、纯模组侧运维替代清单、迁移代价与汇报形状 | `references/server-platform-selection.md` |
-> | **入口探针 / 周巡检运行手册（本机 watchdog：引擎·入口·后端三层判定、退出码纪律、monkeypatch 三态自测、cron 结果核对、停机取证顺序）** | `references/entry-monitoring.md` |
-> | **实例端口模型与审计（docker 实例必须逐条发布 `宿主:容器/协议`；端口以实例实际配置为准而非默认 25565/19132；多实例共享宿主时 UDP 错开 19132/19133；宿主≠容器 时 `clone-remote-port` 必须 false；Cloudflare Tunnel 不支持 UDP；脚本 `scripts/port-audit.py` 核对期望端口 vs 已发布 + 真实协议探测）** | `references/instance-ports.md` |
-> | **对外端口暴露面最小化（老板问「哪些端口要路由器转发、哪些能清理」）：先分层再数端口（宿主监听 → 公网 DNS → 已挂在 Caddy 443 后的服务一律不需要自己的转发）；家宽最小集固定 4 条 = `443/tcp`（Caddy：面板/机器人/音乐/网页客户端全在它后面）+ `25565/tcp`（Velocity Java）+ `19132/udp` + `19132/tcp`（RakNet/NetherNet 两个独立协议），`24454/udp` 语音可选；面板 23333/18091/8080/3000、RCON 25575/25576、旧基岩 19133-19135、旧入口 18443 一律删；22/3389 不转；80 仍被封不用转。**2026-11-20 定案：家宽入站 443 被运营商封锁**（外网 8/8 节点对宿主 IP:443 SYN 超时，同 IP 的 25565/19132 全通；路由器已加 `443→宿主:443` 仍不通，加 `18443→宿主:443` 后外网实测 404 `Server: EaglercraftXServer` + WS `101`）→ 宿主只留 `443:443`，**对外入口固定 `18443`**，看板/面板/网页客户端地址一律带 `:18443`。11-19 那条「443 已可进」是回环/同网假阳性，已推翻，**勿再删 `:18443`****MC 协议无 SNI 不能复用到 443、UDP 不能走 HTTP 反代**，所以 4 条是下界；砍端口只能砍协议。**路由器转发表本机读不到（UPnP 关时 SSDP 无 IGD、公共探测只覆盖 TCP 且不稳）→ 结论必须写成「基于宿主监听+防火墙规则推导、请老板核对」，不得声称「你路由器现在开着 X」**；`netsh ... show rule` 按分隔线分块会让规则名与端口错位一格，只能信端口值 | `references/external-port-exposure.md` |
-> | **公网入口排障：域名/端口都「配好」了，外网仍连不上** → 根因常是 Clash TUN 抢默认路由（入站应答源地址变 198.18.0.1），修法 = WSL 通用策略路由 `ip rule add from <LAN IP> table 100` + 计划任务自愈（⚠️ 别再建议 DMZ/端口段，老板坚持逐端口配置）；家宽 80/443 被封 → web 入口走 18443 + Caddy 直连 + DNS-01；**「已弃隧道」≠ DNS 已干净**：通配橙云会把没写 site 块的子域静默接进隧道，慢 30~80 倍，先做同机入口阶梯对照再查容器；反代上游写 `host.docker.internal:<发布端口>`（容器名会被 compose 重建丢网络） → `references/public-ingress-clash-tun.md` |
-> | **插件源码构建/开发（构建工具选择、Gradle/Maven 坑、PR 流程、发布规范；**2026-09-12 并入 paper-26-plugin-dev**：Paper 26.x Brigadier 命令注册（LifecycleEvents.COMMANDS）、幽灵命令/greedyString 参数类型等迁移 8 坑、deprecation 零警告清理）** | `references/plugin-build.md` |
-> | **GrimAC 反作弊配置调优（配置三层体系/config.yml 官方模板零漂移/punishments 阈值=300s 窗口违规次数非 VL/per-check 豁免三兄弟/官方 mods 兼容表/误报源与工具坑；**2026-09-12 并入 grimac-config-tuning**；部署现状与决策史见本 SKILL.md 的 GrimAC 段）** | `references/grimac-tuning.md` |
-> | **插件升级与配置迁移（三端范式、Exaroton/MCSM API 坑、EzShops 存储、Geyser 排查）** | `references/plugin-mgmt.md` |
-> | **插件维护状态调研（丢来一堆 jar 问「还能不能维护 / 该换吗」）：三源交叉检索（Modrinth/Hangar/GitHub + Spigot 页）、jar 内 `plugin.yml` 才是检索主键、`archived`/`pushed_at`/发版日期的判档口径（活跃/停滞/半停更/弃用/平台查不到）、依赖链成组看、表格文件 + 聊天三层结论的交付形状**；**续问「和现有插件冲不冲突 / 哪些能加」→ 同文 §7**（先取三端现有插件真值，冲突三轴=命令命名空间/数据格式/玩法语义，三道硬门槛=MC 版本/Folia/三端入口，结论只给可加·需测试·不可加三档且必须带前置动作） | `references/plugin-eol-audit.md` |
-> | **商店经济防刷（EzShops 实例：纯禁卖方案/漏洞分类学/审计脚本/bot 验收/结算取价机制/交易记录三层根因链；原 minecraft-shop-economy-hardening 技能 2026-08-30 合并）** | `references/shop-economy.md` + `scripts/shop_arbitrage_check.py` |
-> | **WorldEdit 防崩服（Litematica 投影调研/崩服机制/限额+物理方块禁用方案 A+B/验证方法/三端同步状态）** | `references/worldedit-safety.md` |
-> | **插件权限/指令清单（21 插件按组分组：指令全量+权限全量+组分配标注；脚本 `scripts/plugin_inventory.py` 可重复生成+定时更新；JSON 全量在 `~/.hermes/state/plugin_inventory.json`）** | `references/plugin-inventory.md` |
-> | **三端配置差异审计（2026-08-11 三次全量对比；2026-08-12 起每周一 9:15 cron `ab06b886c39f`「三端配置审查」**v2：只审查不重启；**v3（2026-09-03 迁 MCSM 后）：本地端 = 本机 MCSM Paper 实例目录直读 + Exa + 远程 MCSM 三路并发**；脚本 `~/.hermes/scripts/orzmc_config_audit.sh`；保留最近两次报告；⚠️ 远程 MCSM 连续三周「未开启API密钥创建功能」= 远程面板 enableApiKey 未开，待老板远程修复；cmp3 工具链用法）** | `references/three-end-config-drift.md` |
-> | **版本巡检脚本 `~/.hermes/scripts/mc_version_check.py`（查核心 + 插件各渠道最新版 vs 部署版 → 差异发飞书）**：~~独立 cron 每日 10:00~~ **已停用，并入周巡检 job `d81c8325fe8b` 第③部分** | 本 SKILL.md「版本巡检」段 |
-> | **测试服 jar 升级 + 配置迁移 SOP（双实例 MCSM API 全流程；投递=scp 直投〔不传 upload/download_from_url〕、核心版本化命名、备份必须 Move 出目录、远端 sha256 回读；逐轮实录 §2d–§2j）** | `references/test-server-upgrade-sop.md` |
-> | **Docker 服务清单 / 重启自愈 / MCSM 实例手动启停（autoStart 回写坑、自动登录断点）** | `references/docker-service-lifecycle.md` |
-> | **交上游的问题清单（已修/待修索引）** | `references/upstream-issues.md` |
-> | **性能诊断（Spark 五步法、实体审计、Aikar Flags、修复方案）** | `references/performance.md` |
-> | **MCA 级世界工具链（槽位粒度合并 `scripts/merge_worlds.py` / 加速命令方块扫描 `scripts/mca_scan_fast.py` / 区块高度分析 `scripts/mca_height_scan.py`；上游 OrzMCBackup 权威实现对应关系）** | `references/mca-toolchain.md` |
-> | **插件 Bug 排查（本地复现、命令/权限分离、实体事件、版本兼容）** | `references/plugin-debugging.md` |
-> | **测试体系（分层原则 / 三大通道 / 跨服 transfer；**附：Bot 命令测试 + 机器人 E2E + Paper 26 踩坑明细**；迁 MCSM 本机栈后拓扑/五连坑/启停规范见该文头部）** | `references/testing.md` |
-> | **LuckPerms 权限体系（API 集成、审计验收、三端同步、Bootstrap；四组增量规划与 gamemode 真值见 `permission-system.md`）** | `references/permission.md` + `references/permission-system.md` |
-> | **实体/传送门行为（事件继承、原版规则、白名单策略）** | `references/entity-portal.md` |
-> | OrzMC 统一代码仓库（submodule 资产地图：插件源码/配置库/备份工具/世界瘦身；**Bot 命令调试 orzdebug + $e 输出捕获机制 + Log4J 坑**） | `references/orzmc-repo.md` |
-> | OrzMC 真实环境验收报告（2026-08-06：全功能测试矩阵 + 双服 transfer + 发现的 bug） | `references/orzmc-acceptance-20260806.md` |
-> **玩家手册**：官方站 `orzmc.{SERVER_NAME}.cn/user/` = **OrzMCSite** 仓库 `content/user.md`（独立仓库；改手册 = 改 user.md → push main → CI 自动发布 Pages，主仓只 bump 指针）。要点：地址用 `server-status` shortcode + `params.toml` 的 `tags=` 分组（**勿用旧 `servers=` 参数**）、HTML 标签会被 Hugo 静默丢弃（排版用纯 Markdown）、本地 Hugo 用 brew 版。详见 `references/site-manual.md`
-> | OrzMC 功能测试用例（28 项，玩家命令/Bot 命令/事件拦截，含前置条件/步骤/预期） | 插件仓库 `plugin/docs/test-cases.md`（OrzMCPlugin） |
-> | OrzMC 端到端测试报告（2026-08-06：机器人+真实玩家，28/28 通过，transfer 闭环） | 插件仓库 `plugin/docs/e2e-test-report-20260806.md`（OrzMCPlugin） |
-> | RCON 客户端（`scripts/rcon.py <命令> [端口]`，密码从环境变量 RCON_PASSWORD 读） | `scripts/rcon.py` |
-> | **实例端口审计（`scripts/port-audit.py [DATA_ROOT] [--probe] [--json]`：解析 InstanceConfig docker.ports + server.properties + Geyser config.yml 得出期望端口，标出必发布缺口/宿主端口冲突，可实时探测 Java+基岩双通道；退出码 1=有缺口）** | `scripts/port-audit.py` |
-> | **玩家入场监听（`scripts/conn_watch.py`：改完网络/Geyser 配置后验证“玩家到底能不能进”——同时采 **Java Status 在线人数** + **基岩 `/v1/join` 在线人数**双源，任一 >0 即证明进服成功；自动 DoH 绕本机 TUN；`--duration/--interval/--json`；退出码 0=命中/1=未命中/3=数据源不可用）** | `scripts/conn_watch.py` |
-> | **统一连通性检查（`scripts/connectivity_check.py`：一次跑完 DNS（自动绕 Clash TUN fake-IP，DoH 取真值）→ Java 协议握手/版本/协议号/人数 → 基岩旧协议 RakNet Pong → 基岩新协议 NetherNet 信令 `GET /v1/join` → 基岩端口 HTTPS 信令 → `--external` 公网 TCP 外部节点（check-host.net 3 节点）；内置目标 paper/folia/paper-pub/prod-mcsm，可 `--host --java --bedrock` 自定义；`--json` 供 cron；退出码 0=全通/1=FAIL/3=仅WARN。**判读纪律：`RakNet 无应答` ≠ 故障**（`nethernet` 单端口模式本就不答 RakNet；只要 NetherNet 信令 200 就记 ℹ️，两条通道都挂才 FAIL）；**`HTTPS 信令不可用` 也只是 ℹ️**（当前版本域名连接仍可用，仅弹一次 TOFU 信任），不得据此判「域名入口必挂」） | `scripts/connectivity_check.py` |
-> | **基岩版连通性诊断（`~/OrzMC/proxy/scripts/bedrock_host_check.sh` bash 跨平台 / `.ps1` Win）**：双模式——本机诊断（默认，RakNet 握手+端口监听+进程+防火墙五项）与远程探测（传 host 即可，端口默认 19132，纯数字第一参=端口）；用法 `bash bedrock_host_check.sh [host] [port]`、PS `.\bedrock_host_check.ps1 [-HostAddr x] [-Port n]`；-h/--help 帮助；**定位法：本机 PASS+监听✅ → 问题在外部 UDP 转发；FAIL → Geyser 本身**；使用说明/修复记录文档同目录（基岩诊断脚本_使用说明.md、脚本问题修复记录_平台注意事项.md，v1.1 含 7 条真机坑）；坑：macOS netstat `udp46 *.19132` 格式、BSD pgrep 只出 pid 不能二次 grep（统一 ps aux+grep）、Windows Store python3 stub 检测、PS 需 UTF-8 BOM+`${Var}:` 写法、RakNet Pong MOTD 从偏移 34 到包尾 UTF-8（长度字段不可靠）；**2026-10-19 新增 `nethernet_check.py`（NetherNet 信令探测：UDP RakNet 基线 + TCP 信令 HTTP 探测 + 结论 + 退出码 0/1，`python3 nethernet_check.py [host] [port]`）**；⚠️⚠️ **本机经 Clash TUN 测 TCP 必假阳性**——域名被 fake-IP 成 `198.18.x.x`，TCP 握手被 TUN 本地接管后「接受并立即关闭」（脚本显示 `OPEN_NO_HTTP`，误判为端口可达）→ **必须用真实公网 IP（DoH 查：`https://1.1.1.1/dns-query?name=<域名>&type=A`）+ 外部节点验证**（`check-host.net/check-tcp?host=IP:PORT` 取 request_id 后查 `check-result/<id>`；外部节点一律 `Connection timed out` = TCP 未转发/未监听，若已转发但无监听则为 refused）；UDP 侧 check-udp 无意义（普通 UDP 包 Geyser 不回，只有 RakNet 专有包才 Pong） | `~/OrzMC/proxy/`（OrzMCProxy 子模块） |
-| LP 权限命令清单生成（`scripts/gen_perm_commands.py`：从仓库 `plugin/docs/permission-groups.md` 唯一权威文档解析生成 lp set 命令；方案① 2026-08-12） | `scripts/gen_perm_commands.py` |
-> | LoginSecurity 注册状态查询（`scripts/check_lsdb.py [db路径] [玩家名]`） | `scripts/check_lsdb.py` |
-> | **GrimAC 最近作弊记录查询（`scripts/grim_history.py [--limit N] [--player 名] [--hours N] [--kicked-only] [--config]`；数据源=history.v1.db grim_violations JOIN grim_players/grim_checks，处理方式判定=日志 ±10s 内 GrimAC kick 记录；2026-08-31 建）** | `scripts/grim_history.py` |
-> | LoginSecurity→AuthMe 数据迁移（`scripts/migrate_loginsecurity_to_authme.py [--ls-db X --authme-db Y] [--dry-run]`；BCrypt 哈希直接复用，AuthMe 须改 passwordHash: BCRYPT） | `scripts/migrate_loginsecurity_to_authme.py` |
-> | GetMeHome→EssentialsC 数据迁移（`scripts/migrate_getmehome_to_essentialsc.py [--yml X --db Y] [--dry-run]`；homes.yml YAML→homes.db SQLite，字段一一映射） | `scripts/migrate_getmehome_to_essentialsc.py` |
-> | PaperMC 插件 E2E 测试方案调研（MockBukkit/WatchWolf/GameTest/真实环境/容器化 + 推荐组合） | `references/plugin-e2e-testing.md` |
-> | **命令方块/方块实体扫描（2026-08-18 入库；2026-08-22 并入 mc_cb_scan.py 第三套工具）：`scripts/scan_cmdblocks.py <世界目录> <out.json> [workers=8] [min_size=0]` 流式 NBT 解析提取命令方块+block_entities（workers=1 串行最稳，内存紧张宿主勿用多进程）；`scripts/analyze_cmdblocks.py <json>` 输出分类统计（类型/auto/维度/命令词频/被禁命令依赖/区域分布）；`scripts/mc_cb_scan.py run --world <世界> --out-dir <dir>` 一体化扫描→CSV→自动 Markdown 报告（统计/集群/指令分类/异常/迁移要点，自带 Folia 禁用指令交叉核对，纯标准库零依赖）；三件套对比与用法见 `references/command-block-inventory.md`** | `scripts/scan_cmdblocks.py` + `scripts/analyze_cmdblocks.py` + `scripts/mc_cb_scan.py` |
-> | **ExecutableEvents 实测**：~~2026-08-19 在 Folia 26.2-4 上事件监听不触发 → 判「不可行」~~ **已被推翻**：现 folia 跑 **EE 3.26.11.2 + SCore 5.26.11.2**（release）正常启用，事件可用；用前仍须注意 SCore 硬依赖、`events/` 一文件一事件、防重登限流=GP3D `Spam.LoginCooldownSeconds` | `references/folia-experiment.md` |
-> | **群消息样式规范（2026-08-19 PR #197 统一）：表情标题+33 连字符分割线+版块式排版；四类消息模板键与格式表；聚合摘要空版块省略/单人无人数/多人(N)；改模板 4+1 联动清单（templates.yml+Templates.java+ReviewNotifierAdapter fallback+占位符白名单+测试）；存量服改键值须手动同步 templates.yml+reload；真实环境验证法（bot 触发+easybot 投递查询）；Folia 测试服操作坑（screen stuff stop 不可靠→RCON、防多实例、--rerun-tasks 强制重打）** | `references/group-message-style.md` |
-> | ~~跨网互联/中转方案~~ **已废弃（2026-10-19 两台腾讯云中转机销毁，frps 不再运行）**：方案/脚本留作重建参考 | `references/cross-carrier-networking.md` |
-> | **平台层迁移（orzmc-deploy 栈换机/Windows 全新部署：端口架构 8080 归属 easybot 只 expose、打包命令序列 + backup dump 竞态坑（先等 mariadb ping 再 backup）、Windows 旧独立 easybot 占 8080 冲突、macOS SMB 共享名中文坑 + 选项启用账户；Windows 还原两坑：restore.sh 大归档 SIGPIPE(exit 141，手工还原绕过)+ mariadb 冷数据 healthcheck 缺 `mysql@localhost` socket 账号(补建即 healthy)；2026-09-09 Mac→Windows 迁移实录，执行提示词 `~/hermes-windows-migration-prompt.md`；**末节 = OrzMusic 生产升级实操**（gh 下载包原生路径坑、Windows 无 make 直接调脚本、IMAGE_REF/BACKUP_DIR 必传、preflight 单跑假 FAIL、smoke 第 3 节 curl 23 假 FAIL））** | `references/platform-migration.md` |
-> | **世界高度调整（1.18+ 高度是 worldgen 属性非服务器配置；CustomWorldHeight 插件方案 2026-08-15 本地实测通过 height=1088；硬限制 min_y≥-2032/height≤4064/min_y+height≤2032；RCON setblock 边界验证法）** | `references/world-height.md` |
-> | **Folia 迁移实验（2026-08-17 本地双服实测：兼容矩阵 20 jar→18 全绿；9 不兼容插件平替方案含合并策略；LoginSecurity→AuthMe 359 账号 / GetMeHome→EssentialsC 879 home 数据迁移；❌ Hangar API 不能查 Folia（supportedPlatforms 只标 PAPER），检索用 Modrinth loaders 含 folia；Folia 26.2 目前仅 BETA；2026-08-18 全面接管原测试服（端口 25565/19132 + 地图 symlink + 配置/权限/白名单全量同步）；⚠️ ~~两服共享 world symlink（folia→paper），严禁同跑~~ → **2026-09-11 更正：容器化后两实例已是两套独立地图，可同时运行**（容器各挂自己的 `InstanceData/<uuid>`；同宿主并存时只需错开宿主端口，详见 `references/instance-ports.md`）；⚠️ 命令方块被 Folia 架构性禁用（#429/#485 not_planned）；⚠️⚠️ log4j2 自定义配置必须 start.sh JVM 参数 -Dlog4j2.configurationFile 指定（config/ 下不会自动加载）；CustomWorldHeight 已移除（全量扫描 0 高空数据，1088 格式区块随加载自然收敛 384）；Essentials tpa 漏配 tpaccept 已修复；**PlayerPortalEvent Folia 不触发已解决（PR #195 合并 b7d4b86：PlayerMoveEvent 补偿路径，几何=内部格脚底+1 起须身体两格匹配+水平精确命中，5s 双路径共享冷却，详见「传送门 transfer 补偿方案」小节）**）** | `references/folia-experiment.md` |
+## 知识索引（按主题分区）
 
-> **附录索引 · 其余参考文档（按主题分组）**：主索引已列常用文档，以下是专题/历史类文档，按需查阅：
->
-> | 主题 | 文档 | 内容 |
-> |:--|:--|:--|
-> | 巡检报告与案例复盘 | `references/config-drift-report-20261116.md`、`references/config-drift-report-20261109.md`、`references/config-drift-report-20261102.md` | 周巡检漂移报告存档（最新 `-20261116`；历史版只作对比基线，只留最近 3 份） |
-> | 巡检报告与案例复盘 | `references/config-drift-report-20261026.md`、`references/config-drift-report-20261026-0942-degraded.md`、`references/config-drift-report-20261019.md` | 更早的漂移报告存档（2026-11-16 从 Windows 端合并回来，补全历史链） |
-> | 网页客户端 | `references/eaglerxpaper.md` | EaglerXPaper 后端接入要点（注入地址/forward_ip/X-Real-IP，2026-11-16 从 Windows 端合并） |
-> | 巡检报告与案例复盘 | `references/context-trap-case-study.md` | 上下文脏数据根因链（joker / TestMember 案例实录） |
-> | **运维端（Hermes 侧）落 Windows** | `references/hermes-ops-endpoint.md` | **职责边界 / 8 条 cron（含已退役）/ 本地适配器取代面板 API / 在 Windows 做脚本手术的 6 条纪律（编码、guard、编译、告警自测、误伤救援、PS 串行）/ 交付验收 / 回滚** |
-> | 巡检报告与案例复盘 | `references/deathchest-fix.md` | DeathChest 3.0.1 修复案例（死亡瞬间下线 → 物品永久丢失） |
-> | Rank 与权限体系 | `references/permission-impl.md` | 权限体系实现细节（LP Bootstrap 校正 / API 软依赖集成 / track 与权限链设计 / Rank 模块与幂等验证 / 权限组收敛 / 默认权限盘点 / 在线时长数据源 / 权限状态展示），**9 篇合并** |
-> | Bot 与测试 | `references/easybot-delivery-verify.md` | 验证 EasyBot 通知发送（API，0.0.33+） |
-> | 构建与升级 | `references/dependency-upgrade-audit.md` | 插件依赖升级核查（发版前审计，2026-08-07 实测方法） |
-> | 构建与升级 | `references/ezshops-maven-build.md` | EzShops 本地构建与部署（A 只换 jar / B 全新安装两段式回填 / 验证清单；maven 调 `Launcher` 的唯一稳写法）；**fork 退役审计 + 「官方 release 是否已含修复」+ 三层数据模型 → 技能 `mcsm-instance-ops` 的 `references/plugin-fresh-install`（跨技能引用，不带 .md 以免误判死链）** |
-> | 构建与升级 | `references/loginsecurity-build.md` | LoginSecurity 构建与 AuthModeChangedEvent 排查（2026-08-10） |
-> | 构建与升级 | `references/upgrade-playbook.md` | OrzMCDeploy 版本升级规程（实战：0.0.3 → 0.0.4，0.0.4 → 0.0.6） |
-> | 备份 / 还原 / 自检 / 证书检查 | `references/backup-restore.md` | `orzmc.sh backup|restore|doctor|cert` 用法与判定语义（doctor 五组检查 + WARN/FAIL 口径）；**Windows tar 盘符三坑**（`-C` 父目录、归档路径 `--force-local`、校验 `-tzf`）；改脚本后本机 lint 须先转 LF 再跑 shellcheck |
-> | 实体 / 传送门 / 传送弓 | `references/entity-diagnostics.md` | 服务器侧实体统计与卡顿定位（配合 bot 使用，2026-08-04 实测） |
-> | 实体 / 传送门 / 传送弓 | `references/orzmc-entity-teleport-tnt.md` | OrzMC 实体传送可配置化 + TNT 通知聚合（2026-08-09） |
-> | 实体 / 传送门 / 传送弓 | `references/teleport-bow-chunk-analysis.md` | 传送弓「未加载区块无法传送」根因分析（2026-08-08 实测定案） |
-> | 插件来源与发布 | `references/orzmc-plugin-hangar.md` | OrzMC 插件版本渠道与升级（2026-08-04 实测，本地测试服） |
-> | 插件来源与发布 | `references/plugin-sources.md` | 插件发布渠道清单（Modrinth / Hangar 覆盖情况） |
-> | 代码审查与验收 | `references/review-framework.md` | 审核框架 + 本地验收记录 + 插件 PR 审查清单，**3 篇合并** |
->
-> | 巡检 / 升级流水线 | `references/cron-script-layout.md` | cron 只认 `%LOCALAPPDATA%\hermes\scripts`、真源在技能 `scripts/` + stub 转发；改脚本后必须两处同步 |
-> | 巡检 / 升级流水线 | `references/upgrade-package-layout.md` | 升级包分类（core 三端 + plugins proxy/后端 + production 档 + MANIFEST）与落盘 `E:/orzmc/packages/upgrade-<日期>/`、`orzmc_upgrade_sync.py` 全自动流水线 |
-> | 版本 / 历史 | `references/version-baseline-history.md` | 逐轮版本基线快照（09-20→11-02）+ 协议生态演进；**历史快照，不作口径** |
-> | 版本 / 历史 | `references/changelog-archive.md` | 技能变更记录存档（2.3.1 及以前 + 2.3.2–2.7.7 全量 42 条） |
-> | 运维 / 日志 | `references/docker-log-rotation.md` | 容器日志轮转（daemon.json `log-opts`）；**改完必须重建容器**，重启 dockerd 会吃掉 MCSM 实例容器（预留 3 分钟） |
-> | 运维 / 实例 | `references/mcsm-instance-jar-restart.md` | 换插件 jar 并重启测试服实例（容器名/宿主路径/日志位置；**重启只能走面板 stop→open**；实例「自己停了」的取证顺序） |
-> | 运维 / 自检 | `references/skill-selfcheck-hygiene.md` | 每日 08:30 selfcheck 判绿规则（死链/孤儿/超长行）；新建 references 必须同批加索引 |
-> | 插件 / 登录 | `references/login-auth-plugins.md` | 登录认证选型：明文密码落盘风险、ProtocolLib 必要性、Folia 上的危险 |
-> | 构建 / 测试 | `references/ezshops-build-test.md` | EzShops 子模块构建与测试（本机无 mvn，用 `E:/deploy/tools` Maven 3.9.16 包装脚本） |
-> | 上游 / 协作 | `references/plugin-fork-upstream-pr.md` | 第三方插件 fork 维护与上游 PR（fork 判定、detached HEAD 坑、bump 指针、**§8 合流判定：`git cherry` 只作初筛（`+` ≠ 上游没有，重写也会显示 `+`）+ 逐文件核残留 + issue/PR `--state all` 回溯 + 「代码 vs 数据」分界与「只换 jar 不删数据目录」；**§9 发布版 jar 静态核验三查**（方法名/行数键集/重复键计数 + 三渠道一致性 + 结论口径）**） |
-> | 上游 / 协作 | `references/upstream-issue-filing.md` | 把问题整理成上游 issue（开在 `OrzMC/OrzMCPlugin`、**查重必须 `--state all` + 中英关键词两侧搜**、已有跟踪位就**追评而不是新开**、追评要带量化基线并显式撤回被推翻的原假设） |
-> | 部署 / 站点 | `references/site-tls.md` | 站点层 TLS 供给（`orzmc.sh site`，OrzMCDeploy v0.4.0+）：`compose.site.yaml` + `site/Caddyfile` 声明式生成 |
-> | 版本 / 历史 | `references/version-check-pitfalls.md` | `mc_version_check.py` 10 条已知坑 + Exa 侧覆盖缺口 |
-> | 插件行为 | `references/orzmc-plugin-features.md` | GeoIP / permission.yml 语义 / member-threshold / 维护文案模板 / prison / 耗时中文化 / 防刷阈值 / 权限四组 / BackOnDeath / Brigadier greedy |
-> | 站点与手册 | `references/site-manual.md` | 玩家手册维护（OrzMCSite、`server-status tags=`、Hugo 静默丢 HTML） |
->
-> **📁 脚本位置约定（找脚本前先看这里）**：
-> - `scripts/…`（不带 `~/` 前缀）= **随本技能分发**的脚本，真实路径 `~/.hermes/skills/gaming/orzmc/scripts/`
-> - `~/.hermes/scripts/…` = **主机级 cron 脚本**（版本巡检 `mc_version_check.py`、配置审查 `orzmc_config_audit.sh`、`grim_kick_ban.py` 等），不在技能目录内
-> - `~/OrzMC/proxy/scripts/…` = **OrzMCProxy 仓库**脚本（`bedrock_host_check.sh/.ps1`、`bedrock_ping.py`、`nethernet_check.py`、`relay-monitor.sh` 等）
-> - `~/minecraft-bot/…` = 机器人测试脚本（mineflayer）
-> - `scripts/skill_self_check.py` = **本技能自检**（frontmatter / 死链 / 孤儿文档 / 超长行 / 私有信息计数），改完技能跑一次，期望 `结果: PASS`。**删/改名脚本或 reference 前先 `grep -rl "<名字>" SKILL.md references/`**，把所有引用改完再删（否则自检会把旧路径报成死链——而它报的只是症状，真因是引用面没扫完）
-> - `scripts/fix_utf8_guard.py --dir <脚本目录>` = **给一批 Python 脚本补/修模块级 UTF-8 guard**（字节安全、幂等；`--check` 只体检，退出码 1=有不合格）——移植或修改 Windows 脚本后必跑，否则 emoji 告警会在 cp936 下变成 traceback
->
+> 每行 = 一篇正文档：**加粗行先看**。`references/` 根下的所有文档都必须在下方某区出现（自检项 ②）。
+
+### 1. 入口与拓扑（代理 / 等待屋 / 基岩 / 网页 / 展示）
+
+| 文档 | 什么时候看 / 讲什么 |
+|:--|:--|
+| `references/on-demand-sleep-wake.md` | **测试服当前入口（权威）**：OrzMCLobby 1.5.0 等待屋 + 按需睡醒 |
+| `references/server-list-motd.md` | 服务器列表展示：MOTD / 人数 / 图标 + 文案口径 |
+| `references/server-platform-selection.md` | 服务端选型：插件 / 模组 / 混合 |
+| `references/client-version-range.md` | 「客户端能进哪些版本」判定法（三通道真值） |
+| `references/velocity-panel-instance.md` | 面板实例运维：MCSM REST + Velocity 启动日志分诊 + 升级 |
+| `references/velocity-plugin-dev.md` | 自研 Velocity 插件：开发 / 部署 / 验证 |
+| `references/velocity-headless-client-probe.md` | headless 客户端探测（协议层验证） |
+| `references/geyser-floodgate.md` | Geyser 基岩支持（当前 offline 直连） |
+| `references/nethernet.md` | 基岩 NetherNet 新传输层迁移知识库 |
+| `references/nethernet-port-matrix.md` | NetherNet 端口分工 / 映射示例 / 传输判定 |
+| `references/bedrock-raknet.md` | 基岩 RakNet UDP 连不上的分层诊断（脚本在 `scripts/bedrock/`） |
+| `references/eagler-client-access.md` | Eaglercraft 网页客户端接入（无代理层路线） |
+| `references/eaglerxpaper.md` | 网页接入第二形态：EaglerXPaper（Paper 插件） |
+| `references/instance-ports.md` | 实例端口模型与审计（非默认端口 / 多实例并存） |
+| `references/external-port-exposure.md` | 对外端口暴露面最小化 |
+| `references/public-ingress-clash-tun.md` | 公网入口排障：配都对但连不上（Clash TUN 劫持） |
+| `references/mcsm-instance-jar-restart.md` | 换插件 jar 并重启测试服实例 |
+
+### 2. 后端与面板（Local / Exaroton / MCSM / Docker）
+
+| 文档 | 什么时候看 / 讲什么 |
+|:--|:--|
+| `references/local-backend.md` | Local 后端：本机服务器操作 |
+| `references/exaroton-backend.md` | Exaroton 云端后端（API 端点表 + 平台要点） |
+| `references/mcsm-backend.md` | MCSM 面板 API 端点表 / 调用三坑 / 实例删除 |
+| `references/mcsm-instance-ops.md` | **MCSM 实例级运维总入口**：改配置 / 端口 / 连通性 / 建实例 |
+| `references/mcsm-instance-create-api.md` | 面板 API 建实例（端点 / 最小 payload / 迁移顺序） |
+| `references/mcsm-proxy-entry-mode.md` | 实例在代理后面时的入口模式与回退 |
+| `references/mcsm-modded-backends-and-proxies.md` | 模组服 / 混合服与代理的硬约束 |
+| `references/mcsm-plugin-fresh-install.md` | 插件全新安装三阶段 + fork 退役审计 |
+| `references/domestic-mcsm-log-runbook.md` | 国内服 MCSM（线上）启动日志判读手册 |
+| `references/docker-service-lifecycle.md` | Docker 服务清单 / 重启自愈 / 手动启停 |
+| `references/docker-log-rotation.md` | Docker 容器日志轮转（host daemon.json） |
+
+### 3. 部署、升级与备份
+
+| 文档 | 什么时候看 / 讲什么 |
+|:--|:--|
+| `references/deploy-layer-boundaries.md` | 部署分层：deploy 子模块管什么、什么必须手工做 |
+| `references/orzmc-deploy-patterns.md` | 容器化部署编排套路（单 profile / 免克隆分发 / 引擎后端） |
+| `references/deploy-backup-restore-drill.md` | 备份恢复演练（Release 树升级前后） |
+| `references/deploy-version-audit.md` | 部署版本审计（运行树与 Release 对齐） |
+| `references/deploy-service-data-migration.md` | 服务数据迁移（跨主机 / 跨引擎） |
+| `references/deploy-windows-engine-backend.md` | Windows 引擎后端（WSL dockerd / 真实源 IP） |
+| `references/upgrade-playbook.md` | OrzMCDeploy 版本升级规程 |
+| `references/upgrade-package-layout.md` | 升级包分类布局（三端核心 + 代理插件） |
+| `references/test-server-upgrade-sop.md` | 测试服 jar 升级 + 配置迁移 SOP |
+| `references/backup-restore.md` | 备份 / 还原 / 自检 / 证书检查（`orzmc.sh` 命令） |
+| `references/site-tls.md` | 站点层 TLS 供给（`orzmc.sh site`） |
+| `references/site-manual.md` | 玩家手册（OrzMCSite） |
+| `references/ezshops-official-2.6.md` | EzShops 官方版 2.6.x 换装与升级 |
+| `references/ezshops-maven-build.md` | EzShops 本地构建与部署 |
+| `references/plugin-mgmt.md` | 插件升级与配置迁移 |
+| `references/dependency-upgrade-audit.md` | 插件依赖升级核查（发版前审计） |
+| `references/shop-economy.md` | 商店经济防刷（EzShops 实例） |
+
+### 4. 插件、构建与权限
+
+| 文档 | 什么时候看 / 讲什么 |
+|:--|:--|
+| `references/plugin-build.md` | 插件源码构建与开发（Paper） |
+| `references/plugin-debugging.md` | 插件 Bug 排查 |
+| `references/plugin-fork-upstream-pr.md` | 第三方插件 fork 维护与上游 PR |
+| `references/plugin-eol-audit.md` | 插件维护状态调研 |
+| `references/plugin-sources.md` | 插件发布渠道清单（Modrinth / Hangar 覆盖） |
+| `references/plugin-inventory.md` | 插件权限 / 指令清单（按插件分组） |
+| `references/orzmc-plugin-features.md` | OrzMC 插件功能事实库（源码实证） |
+| `references/orzmc-plugin-hangar.md` | OrzMC 插件版本渠道与升级 |
+| `references/permission.md` | LuckPerms 权限体系（总览） |
+| `references/permission-system.md` | OrzMC 权限系统设计（4 组方案） |
+| `references/permission-impl.md` | 权限体系实现细节（集成 / Rank 模块 / 组配置） |
+| `references/login-auth-plugins.md` | 登录认证插件选型（落盘 / ProtocolLib / Folia 风险） |
+| `references/loginsecurity-build.md` | LoginSecurity 构建与事件排查 |
+| `references/grimac-tuning.md` | GrimAC 反作弊配置调优 |
+| `references/worldedit-safety.md` | WorldEdit 防崩服（投影调研 + 方案） |
+| `references/world-height.md` | 世界高度调整 |
+| `references/mca-toolchain.md` | MCA 级世界工具链（扫描 / 高度分析 / 槽位合并） |
+
+### 5. 运维巡检、定时任务与技能治理
+
+| 文档 | 什么时候看 / 讲什么 |
+|:--|:--|
+| `references/hermes-ops-endpoint.md` | 运维端职责边界 / cron 清单 / 脚本手术纪律 |
+| `references/cron-script-layout.md` | 巡检脚本存放与 cron 入口（单真源 + stub） |
+| `references/entry-monitoring.md` | 入口探针 / 周巡检手册（分层判定 / 退出码） |
+| `references/three-end-config-drift.md` | 配置差异审计（两端模型 + 历史时间线） |
+| `references/version-check-pitfalls.md` | mc_version_check.py 已知坑 |
+| `references/skill-governance.md` | **技能治理决策**：版本纪律 / 真源与编辑纪律 / 测试归属 / 改口径同步面 |
+| `references/skill-publish-flow.md` | 技能发布流（B → 技能仓 → monorepo 子模块） |
+| `references/skill-selfcheck-hygiene.md` | 每日自检怎么判绿 + 写文档硬约束 |
+| `references/easybot-gateway.md` | EasyBot IM 网关运维 |
+| `references/easybot-delivery-verify.md` | 验证 EasyBot 通知发送 |
+| `references/group-message-style.md` | 群消息样式规范 |
+| `references/changelog-archive.md` | 技能变更记录存档（更早版本） |
+| `references/upstream-issue-filing.md` | 把问题整理成上游 issue |
+| `references/upstream-issues.md` | 上游问题清单（交上游用） |
+| `references/review-framework.md` | 审核框架与 PR 审查清单 |
+
+### 6. 性能、实体与世界
+
+| 文档 | 什么时候看 / 讲什么 |
+|:--|:--|
+| `references/performance.md` | 服务器性能诊断 |
+| `references/spark-analysis.md` | Spark 性能分析（命令 / JSON / 判断 / 踩坑） |
+| `references/entity-statistics.md` | 快速实体统计 |
+| `references/entity-diagnostics.md` | 服务器侧实体统计与卡顿定位 |
+| `references/entity-portal.md` | 实体 / 传送门行为 |
+| `references/orzmc-entity-teleport-tnt.md` | OrzMC 实体传送可配置化 + TNT 通知聚合 |
+| `references/teleport-bow-chunk-analysis.md` | 传送弓「未加载区块无法传送」根因（案例） |
+| `references/command-block-inventory.md` | 命令方块全量梳理（世界扫描） |
+
+### 7. 测试与排障工具
+
+| 文档 | 什么时候看 / 讲什么 |
+|:--|:--|
+| `references/testing.md` | 插件测试体系（总览） |
+| `references/plugin-e2e-testing.md` | PaperMC 插件端到端测试方案调研 |
+| `references/java-test-pitfalls.md` | Java 测试编译与单测运行时陷阱 |
+| `references/papermc-tabcomplete-testing.md` | mineflayer 协议层验证 Tab 补全 |
+| `references/mineflayer-bot.md` | 机器人玩家（Mineflayer）运维视角 |
+| `references/coding-agents.md` | AI 编码智能体协作（Claude Code） |
+
+### 8. 历史归档（`references/archive/`，22 篇）
+
+> 自标「已退役 / 快照 / 一次性案例」的文档移到这里：仍可 `read_file` 追溯，但**不占上面的索引、不再维护**；查证历史结论时再看。
+> `config-drift-report-20261019`、`config-drift-report-20261026`、`config-drift-report-20261026-0942-degraded`、`config-drift-report-20261102`、`config-drift-report-20261109`、`config-drift-report-20261116`、`config-sync`、`context-trap-case-study`、`cross-carrier-networking`、`deathchest-fix`、`deathchest-regression`、`ezshops-build-test`、`folia-experiment`、`git-submodule-sync`、`lobby-hub-retired`、`lobby-hub-topology`、`mcsm-start-rcon`、`orzmc-acceptance-20260806`、`orzmc-repo`、`platform-migration`、`plugin-baseline-legacy`、`version-baseline-history`
+
 ## 停复起与还原的硬约束
 
 - **`stop` → `up` 不拉起 MCSManager 实例**（2026-12-14 起 `autoStart=true`，但 `stop` 后由 **OrzMCLobby** 在玩家进服时才 `open`；人别手动去拉，也别改 idle 让它常驻）。
@@ -148,32 +164,13 @@ required_commands: [java, curl, tar]
 
 | 版本 | 日期 | 变更 |
 |:--|:--|:--|
+| 2.8.0 | 2026-12-19 | **技能精简 + MC 知识收编**：① 索引改为 7 区主题分区表（一行一句话）；② 21 篇过时/快照文档 + 退役 lobby-hub 移 `references/archive/`（保留可查）；③ 治理三段（版本纪律 / 技能真源与编辑纪律 / 测试归属）与「改运行态口径同步面」外迁 `references/skill-governance.md`；④ 删 `scripts/cmp3/` 74 个未被引用的一次性探测脚本；⑤ 并入独立技能 `mcsm-instance-ops` / `velocity-plugin-dev` / `bedrock-raknet-diagnosis` / `orzmc-deploy-patterns`（14 篇文档 + 13 个脚本，原技能归档）；⑥ 清 11 处悬空引用与 `references/mineflayer-bot.md 对应的机器人开发实践（已收编，见同文件）` 失效引用；行尾统一 LF。 |
 | 2.7.24 | 2026-12-17 | **EzShops 彻底收尾（fork 清理 + 回上游版本检查）**：fork `OrzMC/EzShops` 已删 → OrzMC 子模块 `tools/EzShops` 移除（PR #365）、`.github` profile 链接改上游（PR #5 + 指针 PR #367）、本地 `E:\tmp\ezs*`/Maven/`Downloads/EzShops-2.5.6.jar` 已删；`mc_version_check.py` 里 EzShops 渠道 `local`→`github`（查 `ez-plugins/EzShops` releases/latest），实跑 `2.6.1 vs 2.6.1 ✅`；FNAME_NAME 2.5.9→2.6.1 |
 | 2.7.23 | 2026-12-17 | **EzShops 升官方 2.6.1（含我们提的 #103 修复）**：2.6.1 发布（sha256 `5e6ca98a…`，PR #104 `SchedulerAdapter` 把 `TeamShopComponent` 重试及菜单/牌子/玩家商店调度改为 region-aware），issue #103 已 CLOSED；两台实例装 2.6.1、**Folia 的 `teams-integration.enabled` 改回 `true`** 后均正常启用（207 items/12 categories、YAML 事务、3 sell wand 类型；Folia 侧重试日志落在 `Folia Region Scheduler Thread #0`，证明确实走了区域调度）。workaround 退役，详见 `references/ezshops-official-2.6.md`
 | 2.7.22 | 2026-12-14 | **EzShops 本地 fork 退役，两台测试服实例换官方 2.6.0**：官方 2.6.0（sha256 `75f3394e…`）包含我们依赖的全部上游修复（#79/#80/#81/#84/#89，`git merge-base --is-ancestor` 逐条确认）；资源文件（`config.yml`/`messages/*`/`shop/**`）与自建 2.5.9 归一化后逐字节相同 → **配置与数据零迁移**，仅新增 `sellwands.yml`（3 个默认 wand）与运行时 `sellwand-usage.yml`；paper `716c2f` 实跑通过（207 items / 12 categories、YAML 事务仓库、无 duplicate keys）。⚠️ **Folia 例外**：官方 #99 在 `TeamShopComponent.enable()` 用 `getScheduler().runTask()` 做首 tick 重试，Folia 的 `CraftScheduler` 直接抛 `UnsupportedOperationException` → `Failed to enable EzShops component`、整个插件被禁；规避 = `plugins/EzShops/config.yml` 的 `teams-integration.enabled: false`（我们没装 TeamsAPI，零损失），实测 2.6.0 在 folia 正常启用。回滚件 `E:/tmp/ezs-backup-20261214-{paper,folia}/`；上游尚未有 Folia 相关 issue，建议提 bug；新增 `references/ezshops-official-2.6.md` 并把两份自编译文档加退役横幅
-| 2.7.21 | 2026-12-14 | **测试服改用「等待屋 + 按需睡醒」，技能与定时任务全面对齐现状**：① 新增 `references/on-demand-sleep-wake.md` + 本体「按需睡醒（等待屋）」节 —— OrzMCLobby **1.5.0** + LimboAPI **1.2.0-lightfix** 取代 NanoLimbo Hub 实例（`39f8c190…` 已删）；玩家进服先落 Limbo 虚拟等待厅（35×35×9，BossBar 进度、上限 900s、就绪标题+铃声），`ServerPing` 判 `players=0` 持续 `emptyMinutes=5` 且活满 `minUptimeMinutes=10` → 面板 HTTP `stop`，进服/切服时退避 `[20,40,80]s` 打 `open`；三处真值（`plugins/orzmclobby/config.yml`、`secrets.yml` 的 `panelKey`、面板实例配置）与日志逐条口径、排障顺序、硬规则全部入档；② `orzmc_selfcheck.py` 第 4 项从「实例应运行中」改为「velocity 常驻、paper/folia 允许休眠」：新增 `IDLE_MANAGED`/`IDLE_GRACE_MIN=20`/`instance_uptime_min()`（`docker inspect StartedAt`），只有「运行中 + 超容忍度仍 0 人」才 ⚠️；空壳实例（昵称 Undefined/None + 目录无 jar）直接过滤；新增 Velocity 必需插件（EaglerXServer/Geyser-Velocity/OrzMCLobby/limboapi）与 `orzmclobby/config.yml`（含 `targets: []` 空表）校验；`BASELINE` 更新到 paper 26.3-277 / folia 26.3-31 / Geyser 1316 / EE+SCore 3.26.11.28+5.26.11.28 / OrzMCLobby 1.5.0 / limboapi 1.2.0-lightfix；③ `orzmc_weekly_patrol.py` 容器节只把 `orzmc-velocity`/`orzmc-caddy` 列为必需，`MCSM-*` 缺省按「休眠中（按需唤醒）」呈现；后端节对 `status!=running` 打 💤 休眠（不再当故障）；④ `orzmc_monday_report.py` 后端异常判定由「实例没起」改为「运行中却探测失败（🔴）」，休眠不再进待办；⑤ `orzmc_entry_probe.py` 后端未运行时注明「按需休眠，玩家进服由等待屋唤醒」，删掉 `autoStart=true` 的过期解释；⑥ 顺手修：`_mask_versions` 占位串被误替换成 `ADR-046…`（会让脱敏还原失败）、docstring 里 `E:\orzmc` 触发 `SyntaxWarning`、跨技能引用写 `.md` 后缀被 `skill_self_check` 判死链 → 全部改为不带后缀的说法
-| 2.7.20 | 2026-12-14 | **EzShops 构建/全新安装文档纠正（原地改，不留 UPDATE 层）**：① `ezshops-maven-build.md` 的构建命令原来写死已失效的 `~/apache-maven-3.9.16/bin/mvn` → 改为「先找现成 maven → 直接调 `Launcher`」并记下真实报错串（`ClassNotFoundException … Launcher`、中文乱码、exit 0），避免再去重装/重下第三份；② 该文 §B 全新安装补成**两段式回填**（起一次生成新 schema → 停 → 只回填 `game-mode`/`storage.type` + 覆盖 `shop/<mode>/` → 再起），并写明为何不能先回填或整份盖旧 config；③ 验证清单改为**验内容不验版本号**（分类数随本方 mode 目录变动、`using YAML transaction repository`、直接回读 `sell:` 非上游默认值），并把「需真人进服才能覆盖的路径」单列；④ 索引行指向 `mcsm-instance-ops/references/plugin-fresh-install`（fork 退役审计 / 三层数据模型）；⑤ `mcsm-instance-jar-restart.md` §3 原来写「`docker restart` 重启实例」，与「面板托管容器禁止 docker 启停」的硬规则相悖 → 改为面板 `stop → 覆盖 → open` 并写清 daemon「纠正」会删容器的后果；新增 §5 **实例「自己停了」取证顺序**（`latest.log` 的 `System chat: Stopping the server` = 有人敲了 stop，非崩溃；daemon `current.log` 查找起会话网段；**web 日志不记 API 调用**，别在那里找）；⑥ `mcsm-start-rcon.md` 新增 §3b：宿主未发布 RCON 端口时从 WSL 直连容器 IP（两实例容器内同用 25575 不冲突），并钉死「每实例现解 IP、打印 `容器名→IP` 对照再发包」（同网段末位串台不报错只串结论）与「`docker ps --filter publish=<port>` 为空 ≠ RCON 没开」；头部把「RCON 已关闭」标为快照而非长期结论 |
-| 2.7.19 | 2026-12-13 | **「发布版是否已含我们的修复」核验入档**：① `plugin-fork-upstream-pr.md` §2 改正口径 —— `git cherry` 的 `+` 只表示 patch-id 不同，上游按自己写法重写时我们那批 commit 全显示 `+` 而文件级 diff 为空，结论一律以逐文件 diff 为准；同理「PR 全 CLOSED」不等于修复没进；② 新增 §9「发布版 jar 静态核验三查」（class 内方法名 / 资源行数与键集 / 按缩进路径栈算重复键，禁整文件同名计数）+ 三渠道版本一致性 + 结论口径（发布版没含修复 = 装官方版就是回退 bug）；③ `ezshops-build-test.md` 补「先找现成 Maven（`E:/deploy/tools` / `E:/tmp` 换过位置）别下第三份」与出包专用 `-Dmaven.test.skip=true` |
-| 2.7.17 | 2026-11-23 | **补发两处未落仓的经验 + 归因纪律**：① 索引行（上游 issue）改成「**查重必须 `--state all` + 中英关键词两侧搜**；已有跟踪位就**追评而非新开**；追评要带量化基线并**显式撤回被推翻的假设**」；② 硬前提 4 重排并把 docker CLI 缺失升级为通用规则 —— **脚本报「X 查不到/不存在/未部署」时先证明调用本身成功（打印 rc + stderr 前 160 字）**，因为 `FileNotFoundError`、`No such container` 与「确实没有」在旧代码里长一样；**验收 = 用 cron 真正调用的那一份跑出空输出**（宿主 `scripts/X.py` 与技能 `scripts/X.py` 是两份）；③ `references/upstream-issue-filing.md` 新增 §4 追评写法五条（窗口与版本、双平台对照表、撤回原假设、带量化收益的改进项、排除项须自证） |
-| 2.7.16 | 2026-11-23 | **IM 入站断流定为已知缺陷 + 子模块 `M plugin` 去噪**：① `references/easybot-gateway.md` 新增段 —— builtin IM 建连后 100~130s 必入站断流，附 57 分钟基线表（QQ 12 次/中位 129s/静默 123.6s，飞书 18 次/中位 96s/静默 270~360s、入站 0 帧），并钉死四条已排除项（非 TUN/Clash、非读线程死、非凭据冲突、出站全程正常 → 断流期 IM 命令真丢）与「看门狗 tick 30s」口径，指向上游 `OrzMC/OrzMCPlugin#616`；② `references/plugin-fork-upstream-pr.md` 新增 §7 —— `M plugin` 是「本地在 develop、主仓记 main」的正常开发态，判定命令 + 老板决策「保持 develop 检出、等里程碑再 bump」，避免下次误 `--detach` 对齐把构建悄悄换成旧插件 |
-| 2.7.15 | 2026-11-23 | **面板删实例的姿势与副作用入档**：`references/mcsm-backend.md` 新增「实例删除」段 —— `DELETE /api/instance`（body `{uuids,deleteFile:true}`）一条命令批量删、普通 apikey 即 200；删前用「`nickname=Undefined` + `InstanceData` 0 文件」自证空壳并备份配置；⚠️ 实测副作用：删 5 个空壳后 **PaperMC/Velocity 容器在 1-2 分钟内被面板重建（StartedAt 变化、玩家瞬断）**，daemon 日志只有启动成功、无停止记录，机制未确认 → 删实例必须安排在无人时段并复查三实例 `StartedAt` |
 
-> 📜 **更早变更（2.3.2 – 2.7.7，42 条全量）** → `references/changelog-archive.md`；**2.3.1 及以前** → 同文件下部。
->
-> ⚙️ **本体只留最近 3 条**：`skill_manage` 对 SKILL.md 有 **100,000 字符硬限**（超过后本体无法再编辑，2026-11-23 就撞过）。新增变更条目时，把表尾最旧一条移到 `references/changelog-archive.md`，保持本体在 ~80K。
+> 📜 更早变更（2.3.2 – 2.7.21）→ `references/changelog-archive.md`。本体只留最近 3 条（SKILL.md 撞过 100K 字符硬限）；新增条目把表尾移入 archive。
 
-## 版本纪律（2026-11-02 老板定，权威）
-
-| 对象 | 规则 | 说明 |
-|:--|:--|:--|
-| **第三方插件** | **只跟 release 正式版** | beta / alpha / SNAPSHOT 一律不升；已装的预发布构建应**回退到正式版** |
-| **MC 核心** | 只升 **STABLE / BETA** | ALPHA（如 Folia 26.3-6）不动，只记录 |
-| **OrzMC 自研插件** | 豁免上述插件纪律 | 测试服刻意走 Hangar beta 通道验证功能 |
-| 例外判定 | 上游**只发**一种构建（如 Geyser 只发 build 快照、GrimAC 的 alpha 曾为 26.3 支持）时 | 需逐个说明理由，并在巡检报告里标注 |
-
-⚠️ **比对「最新版」必须先按 `version_type=release` 过滤，再比版本号**（2026-11-02 真实疏漏）：
-ViaVersion 最新一条是 `5.12.3-SNAPSHOT`，只看「最新一条」会把整项误判为 SNAPSHOT 跳过，而 10-27 发布的 **5.12.2 正式版**就在下面。
-`mc_version_check.py` 已按此改造：✅=最新正式版 / ⚠️=有正式版可升 / 🔵=部署为预发布或高于正式版（应回退）。
 
 ## 巡检体系（六部分）
 
@@ -189,65 +186,8 @@ ViaVersion 最新一条是 `5.12.3-SNAPSHOT`，只看「最新一条」会把整
 
 > 🖥️ **巡检端归属（2026-11-16 老板决策 #1 全量迁移）**：orzmc 的巡检 / 升级 / 配置审查 / 版本核对 / 交付打包**全部在 Windows Hermes**（%LOCALAPPDATA%\hermes）执行，Mac 端 cron 已暂停、脚本已归档（只读）。Windows 端不需要 SSH、不需要面板 files API——实例目录与代理配置都在本机。
 
-### 改「运行态口径」时的同步面（少改一处就少一条假告警）
+> 🧭 **版本纪律 / 技能真源与编辑纪律 / 测试归属 / 改「运行态口径」的同步面** → 已外迁 `references/skill-governance.md`（改技能、改版本、改口径前必读）。
 
-改实例启停/入口拓扑（如 Hub→等待屋、常驻→按需睡醒）不是改文档的事，而是改一批**默认判断**。按这个顺序走完再汇报：
-
-1. **脚本**：`orzmc_selfcheck.py`（实例状态项 + `BASELINE`）、`orzmc_entry_probe.py`、`orzmc_weekly_patrol.py`、`orzmc_monday_report.py`（后端异常判定与待办）——四个都要过一遍，尤其是「实例没在跑 ⇒ 故障」这类隐含前提。
-2. **验证**：每个脚本 `py_compile` + **实跑一次**，条件是该跑的那一份（宿主 `%LOCALAPPDATA%\hermes\scripts` 或技能 `scripts`，见 stub 纪律），并确认新常态（休眠）被当成 ✅/💤 而不是 ❌；输出为空可以是「全绿静默」，但要先看到一次带内容的结果。
-3. **文档**：SKILL.md 的速查表行、基线区块、`autoStart/autoRestart` 段、巡检调度叙述；涉及的 references 加一条「现状」声明；退役方案的文档**保留但加退役横幅**（只留成本对照），不删——删了下次会重新调研一遍。
-4. **cron**：调度名与段号以现跑 `cronjob_manage list` 为准改叙述；入参没变就不要动 job 定义。
-5. **memory**：拓扑/口径类结论必须回写，否则下个会话又按旧拓扑排障。
-
-**TPS/玩家数取数纪律**：**从 `logs/latest.log` 读**，面板 `outputlog` 只做兜底（缓冲会截断，表现为「日志与面板都读不到 TPS」的假告警）。两种格式都要认：Paper `TPS from last 1m, 5m, 15m: a, b, c`；Folia 分区行 `at X.XX TPS`（多行，取 **min** = 最差分区，否则会拿平均值掩盖卡顿）。日志内容先剥 ANSI 色码再解析，否则数字前会粘色码。
-
-## 技能真源与编辑纪律（2026-11-17 老板决策）
-
-> **一句话**：**Minecraft 相关的一切只在 Windows Hermes 上做，Mac 端不再处理 MC。** 本技能的唯一真源是 Windows `C:\Users\WangA\AppData\Local\hermes\skills\gaming\orzmc\`。
-
-- **编辑**：在 **Windows 侧**的 Hermes 会话里用 `skill_manage` 改本机技能目录（= 真源 B）；不要再在 Mac 上编辑本技能再同步（2026-11-16 的"Windows 唯一真源 + Mac 编辑后 tar 同步"是自相矛盾的，导致双端漂移：Mac 2.6.5/266 文件 vs Windows 2.6.4/269 文件）。
-- **发布（改完技能后必做）**：技能有**自己的仓库** `OrzMC/OrzMCAdmin`（独立版本线、独立打 tag），monorepo `OrzMC/OrzMC` 以 **git submodule** 挂在 `.agents/skills/orzmc`。三级单向流 `B 本机真源 → SK 技能仓（镜像+脱敏+leak 门禁+PR+tag）→ R 主仓 bump gitlink 指针`：
-  ```bash
-  bash ~/AppData/Local/hermes/scripts/orzmc_publish.sh --status   # 只看差异
-  bash ~/AppData/Local/hermes/scripts/orzmc_publish.sh           # 建分支 + 开技能仓 PR
-  bash ~/AppData/Local/hermes/scripts/orzmc_publish.sh --merge   # 前提：技能仓克隆 E:/dev/OrzMCAdmin 与 monorepo E:/dev/OrzMC 都在 main；合并 + 打 tag + bump 主仓指针
-  ```
-  - **绝不反向拉取**：技能仓里是脱敏占位符版，拉回本机会污染真实域名/IP。
-  - **不要在 `E:/dev/OrzMC/.agents/skills/orzmc` 里直接改技能文件**：那是技能仓的 checkout（脱敏版），改动既回不到真源 B，也会被下一次发布覆盖。
-  - **`160000` 守卫**：bump 指针前 `git ls-tree HEAD -- .agents/skills/orzmc` 的模式必须是 `160000`；仍是普通目录时 `git submodule update --remote` 静默 no-op，`git add -- <SUB>` 会提交工作区残留差异，产出「只改 1–2 个文件」的伪 bump PR。
-  - **镜像白名单按扩展名逐项覆盖**：白名单漏一种扩展名不报错、那类文件永远进不了仓（`scripts/*.ps1` 曾长期漏同步）→ 先 `find <B> -type f | sed 's/.*\.//' | sort | uniq -c` 列全扩展名再补规则。
-  - **改技能 = 两步提交**（技能仓 PR + 主仓指针 bump PR），这是「独立版本线 / 可单独 clone」的必要成本，老板已明确接受。
-  - 完整流程（脱敏规则、门禁中止处置、submodule 一次性迁移、`CLOSED+merged:true` 判读）见 `references/skill-publish-flow.md`。
-- **Mac 侧已退休**：本地技能副本移出 skills 树（`~/.hermes/skills/` 下不再有 orzmc），Mac 的两条 orzmc cron 已删除，Mac 端脚本归档在 `~/.hermes/scripts/.archive-20261116/`。Mac 只保留"接收交付文件"这一件事（`S:\` = Mac `~/Downloads`）。
-- **同步纪律（若某天必须从他机同步）**：`tar -cf x.tar -C <skills>/gaming orzmc` → `scp` → **解压后必须回读 `SKILL.md` sha256 与文件数**；`tar` 解压**不会删除**目标侧多余文件，必须显式比对文件清单并清理（曾因此残留改名/归档前的旧文件）。
-- 迁移/双端状态的完整来龙去脉见 `references/hermes-ops-endpoint.md`。
-- 🔴 **改本技能文档时，示例命令里不能出现 `apikey=` / `token=` 这类字面参数**：`skill_manage` 的安全扫描把它当「凭据外泄」判 CRITICAL，**整批操作回滚**，且回滚可能因文件占用而失败（会在技能目录旁留下 `.rollback-broken`）。凭据一律写成「调用 `POST /api/xxx`，凭据抳取方式见参考文档」，不写进 URL 示例。
-- 🔴 **引用编号（ADR-xxx / issue / ticket）前先核实它真实存在，核实不到就改写成「日期 + 事实陈述」**：本库曾整批文档引用一个从头到尾都不存在的 ADR 编号，下游读者会以为有一份决策记录可查。核实成本只是一次 `grep -rl "<编号>" <repo>/docs` + `git log --oneline --grep`；查无 → 全库改成「某日起…」的日期陈述，别保留编号当装饰。
-- 🔴 **脱敏/清洗脚本的临时占位串，不能用会被它自己的正则二次命中的形态**：`_mask_versions()` 曾用含 `ADR-0xx` 字样的占位符，同轮「消除悬空 ADR 引用」的替换规则把它再改一次 → 脱敏还原失败、报告里的版本基线被毁。占位串一律选正文绝不可能出现的形式（`@@VER%d@@`），并在生成后断言「脱敏 → 还原」往返一致。
-- ⚠️ **跨技能引用只写路径不写 `.md`**（如 `mcsm-instance-ops/references/plugin-fresh-install`）：`scripts/skill_self_check.py` 把带后缀的形式判成技能内死链，自检天天报红。
-
-## 测试归属：仓库 vs 技能（2026-11-16 老板决策）
-
-**原则**：**产品行为的断言只放仓库**（OrzMCPlugin 的 `src/test` / `src/integrationTest` / `e2e/`，由 CI 每次跑）；技能只留「够不到 CI 的运维探针」和「第三方插件的现场回归」。写新测试前先问一句「能不能进仓库 CI」，能就别写进技能 —— 技能里的"测试"没人跑，只会造成"有覆盖"的错觉。
-
-| 技能脚本 | 测什么 | 判定 |
-|:--|:--|:--|
-| `portal-transfer-test.js` | 传送门 transfer 触发 | ❌ **已归档**（2026-11-16）：脚本自述「mineflayer 位置同步与服务器端不一致，tp 到门中心也不触发 PlayerPortalEvent」= 不能当断言；仓库已有 `PortalIntegrationTest` + `PortalServiceTest`/`PortalBuilderTest`/`PortalCleanerTest`/`PortalPersistenceTest`/`PortalLabelRendererTest` |
-| ~~`perm-tier-test.js`~~ | 三档 LP 组权限矩阵（default/member/builder） | ✅ **已迁入仓库并删脚本**（PR #609 合并 `546f118e`）：`e2e/ci/perm-tiers-probe.js` + Gradle `e2eLocalPerm` + CI job `e2e-perm`，21 条断言、装真实 LuckPerms、只用插件自身节点；技能侧已删，**别在这里补同类断言** |
-| ~~`villager_portal_test.js`~~ | 实体（村民）过真实传送门 | ✅ **已迁入仓库并删脚本**（PR #609 合并 `546f118e`）：`e2e/ci/entity-portal-probe.js` + Gradle `e2eLocalPortal` + CI job `e2e-portal`，7 条断言（门结构/过门前在场/落地维度/坐标清理）；技能侧已删 |
-| `check-death-chest.js` | 死亡箱生成回归 | ✅ 保留：测的是第三方 `devcyntrix/death-chest`（本地修复版），不属 OrzMCPlugin 仓库 |
-| `perm-check.js`、`portal-probe.js` | 玩家身份查 LP 输出 / 方块扫描 | ✅ 保留：纯观察探针（RCON 不回显 LuckPerms 输出，权限只能玩家身份查） |
-| `check_lsdb.py`、`shop_arbitrage_check.py` | LoginSecurity 库 / EzShops 套利 | ✅ 保留：第三方插件数据核对 |
-| `connectivity_check` / `orzmc_entry_probe` / `mc_version_check` / `deliver_*` / `skill_self_check` | 入口、连通、版本、交付、技能自身 | ✅ 保留：运维检查，不是产品测试 |
-
-**仓库侧三层测试在哪**（以后找覆盖看这里）：`src/test`（单测，L0）· `src/integrationTest`（MockBukkit 集成，L1，17 个集成测试类）· `e2e/cases/01-06`（真实服 L2 手动套件）+ `e2e/ci/player-probe.js`（玩家侧自举，**CI 每次跑**，模式 = Gradle 任务自建服务端 + `node` 探针 + 控制台断言）。新增同类任务照这个模式（已落 `e2eLocalPerm` / `e2eLocalPortal`）。**写这类断言的规则 → `references/plugin-e2e-testing.md` §CI 自举 E2E**：日志类断言必须限定到本次测试造的对象（裸串会被全新世界里无关的自然实体命中→假红）、每个 PASS 前加前置守卫防假绿、探针客户端版本有协议天花板、异步写库的中间件用可数证据同步而不是 sleep。
-
-**脚本双副本纪律**：cron 用的权威副本在 **Windows** `%LOCALAPPDATA%\hermes\scripts\`（Mac 端已归档 `~/.hermes/scripts/.archive-<日期>/`），技能 `scripts/` 下的同源副本仅供分发——**只改一边会导致下次巡检跑旧逻辑**；改完必须比对两份一致（Mac `shasum -a 256` / Windows `Get-FileHash -Algorithm SHA256`）。⚠️ Mac 上 `cp -f` 有 `-i` 别名会交互提示导致静默不覆盖 → 用 `\cp -f`。
-
-⚠️ **`tar` 解包只覆盖、不删除：删/改名脚本后对端会留「幽灵副本」**。技能镜像同步用的 `tar -cf … | scp | extract` 流程不会清掉目标端已不存在的文件，**只比 `SKILL.md` 的 sha256 或只数 `SKILL.md` 一致就宣布同步完成，会漏掉**——Mac 上删掉的脚本在 Windows 技能目录里照样在，将来可能被 `skill_view`/脚本索引捡回来，或反过来被当成真源。纪律：① **增删脚本后按「文件计数」核对两端**（`tar -tzf x.tar | wc -l` vs 对端文件数），sha 只证明内容一致、不证明集合一致；② 删除脚本时先在源端归档（`~/.hermes/scripts/.archive-<日期>/`）再删，然后**在对端显式 remove 同一个文件**（Windows 用 `Remove-Item -LiteralPath <绝对路径>`），不要指望下一次同步替你清；③ **只比总数会漏「一增一删相抵」**：两端各导出相对路径清单（`find . -type f | sed 's|^\./||' | sort`）+ 做**集合差集**，必须看到「仅对端有」为空才算同步完；④ 两端清单常因编码对不上（Windows 侧带 **UTF-8 BOM**）→ Mac 端比较/解析一律按 `utf-8-sig` 解码，否则全行都判不同、差集全是假噪声。
-
-> 巡检纪律：**只读**；每部分必须给「数据有效性证据」（文件数/条目数/实例数），数据源不可达时显式写「本次无效」，禁止输出假绿结论。
-> **落盘前脱敏（2026-11-09 起强制）**：报告/脚本/docstring 里的公网 IP 一律写成 `<公网IP>` / `<生产公网IP>`（域名可写）；`secret_guard` 会在 bisync 前拦截，命中即中止推送 —— 先脱敏再推送，不要绕过门禁。
 
 ## 按需睡醒（等待屋，2026-12-14 起权威）
 
@@ -282,7 +222,7 @@ ViaVersion 最新一条是 `5.12.3-SNAPSHOT`，只看「最新一条」会把整
 
 ⚠️ **生产服没有执行入口时怎么收尾**：`{SERVER_HOST}` 走 MCSM 面板、无 APIKey/账号拿不到，则改监听端口、切基岩传输方式这类事**无法由本机执行**。此时不要以「做不了」结束，固定给两条路让老板拍板：① 提供面板账号或临时 APIKey，我来做并逐项实测回报；② 我出一份照点即可的手册（含回滚步骤与验证命令）。同时先实测面板端口是否可达（`curl -o /dev/null -w '%{http_code}' http://<ip>:23333/`，200 = 面板活着，问题只在凭据），并顺带核对外网端口是否真封（`timeout` ≠ `refused`：refused 是无映射、timeout 是被封）。
 
-**已下线**：腾讯云中转机 2 台（正式 + 试用，2026-10-19 老板确认销毁）→ **frps 中转链路不再运行**；`references/cross-carrier-networking.md` 中的方案/工具链仍可复用，重建时按该文顶部清单执行。
+**已下线**：腾讯云中转机 2 台（正式 + 试用，2026-10-19 老板确认销毁）→ **frps 中转链路不再运行**；`references/archive/cross-carrier-networking.md` 中的方案/工具链仍可复用，重建时按该文顶部清单执行。
 **已核实（2026-10-19，本机 Windows 宿主实查）**：无 frpc 计划任务（`schtasks` 无匹配）、无 frpc 服务（`sc query` 无匹配）、无 `~/OrzMC/proxy` 目录 → **该宿主未部署 frpc 客户端，不存在指向旧中转 IP 的残留配置**。
 
 **查询现状的可靠方法**（本机 Clash TUN 会把域名解析成 `198.18.x` fake-IP，`ping`/`nslookup` 结果不可信）：
@@ -321,28 +261,28 @@ curl -s -H 'accept: application/dns-json' \
 
 > 🔄 **本地测试服拓扑 = MCSM 本机栈（2026-09-03 全量迁移完成）**：原裸跑 `~/minecraft-server`/`~/folia-test`（start.sh/screen 启动）已删除，测试服改由本机 MCSM 面板 **mcs.{SERVER_NAME}.cn** 管理——双 Docker 实例 **`papermc-test`**（uuid `716c2fb712154c36ba5ab0f1480d3f87`，Paper 26.2）与 **`folia-test`**（uuid `8A932DD47F4D42AAAD6A6A9A5FAD2A91`，Folia 26.2），**各自独立地图，可同时运行**（2026-09-11 核实：两容器各挂自己的 `InstanceData/<uuid>`，无共享 world 卷；`world` 目录 inode 不同、各 ~2.1G；实测 Paper 25565/19132 + Folia 25566/19133 同时在线双通道均通）。实例数据在宿主 `/Users/Shared/orzmc/mcsmanager/daemon/data/InstanceData/<uuid>/`（含 server.properties/plugins/logs 完整服务端，**宿主侧直接可见可操作**）。**本 SKILL 中所有「本地测试服/本地双服/本地已改+重启」如无特别说明均指这两个实例**（jar/插件部署 = 直接 cp 实例目录 + 面板重启实例；启停 = 面板操作）。五连坑/克隆实例法/详细路径见 `references/testing.md`「MCSM 本地栈 Docker 实例」节。
 
-> 🆕 **2026-11-12 起本地测试服入口变成「统一代理」（ADR-036，Windows 端实测形状）**：容器 **`orzmc-velocity`**（Velocity + Geyser-Velocity 2.12.1 + EaglercraftXServer）持有公网 `25565/tcp`、`19132/tcp+udp`；两个 MCSM 实例**不再发布 Java 端口**（RCON 已于 2026-11-19 关闭并移除端口映射，只剩语音 `24454/udp`），代理按容器名 `MCSM-716c2f:25565`（lobby=Paper）、`MCSM-8A932D:25565`（survival=Folia）回源，`VELOCITY_TRY=lobby`。基岩走 `transport: nethernet` + `webrtc-port: 0`（单端口，**没有 19134**），网页客户端走 `https://dev.{SERVER_NAME}.cn`（宿主 443，Caddy `orzmc-caddy` 反代，101=活）。实例内 `Geyser-Spigot` 被自动停用（日志 `Geyser is disabled due to Velocity`），基岩 advertise 只在代理侧 `eagler/proxy/plugins/Geyser-Velocity/config.yml`。开关 `.env`：`ENABLE_VELOCITY` / `ENABLE_EAGLER` / `EAGLER_GEYSER_TRANSPORT` / `EAGLER_PUBLIC_HOST`。切换记录 `eagler/CUTOVER-20261112.md`，细节见另一技能 `devops/mcsm-instance-ops` 的 proxy-entry-mode 文档（跨技能引用，不在本技能 references 内）。
+> 🆕 **2026-11-12 起本地测试服入口变成「统一代理」（ADR-036，Windows 端实测形状）**：容器 **`orzmc-velocity`**（Velocity + Geyser-Velocity 2.12.1 + EaglercraftXServer）持有公网 `25565/tcp`、`19132/tcp+udp`；两个 MCSM 实例**不再发布 Java 端口**（RCON 已于 2026-11-19 关闭并移除端口映射，只剩语音 `24454/udp`），代理按容器名 `MCSM-716c2f:25565`（lobby=Paper）、`MCSM-8A932D:25565`（survival=Folia）回源，`VELOCITY_TRY=lobby`。基岩走 `transport: nethernet` + `webrtc-port: 0`（单端口，**没有 19134**），网页客户端走 `https://dev.{SERVER_NAME}.cn`（宿主 443，Caddy `orzmc-caddy` 反代，101=活）。实例内 `Geyser-Spigot` 被自动停用（日志 `Geyser is disabled due to Velocity`），基岩 advertise 只在代理侧 `eagler/proxy/plugins/Geyser-Velocity/config.yml`。开关 `.env`：`ENABLE_VELOCITY` / `ENABLE_EAGLER` / `EAGLER_GEYSER_TRANSPORT` / `EAGLER_PUBLIC_HOST`。切换记录 `eagler/CUTOVER-20261112.md`，细节见`references/mcsm-proxy-entry-mode.md`。
 >
 > 🆕🆕 **2026-12-14 入口再改：Hub 实例退役，入口 = velocity 内的 OrzMCLobby 等待屋** —— panel 实例从 4 个降到 3 个（`PaperMC`/`FoliaMC`/`Velocity`，Hub 已删）；`velocity.toml` 的 `try = ["paper"]`；paper/folia 平时 `status=0`（睡），玩家连 25565/19132 进 Limbo 等待厅，插件按空载 5min + 起步满 10min 打面板 `stop`、有人进服退避 `[20,40,80]s` 打 `open`。**别再按「实例必须常驻」判故障**；细节 `references/on-demand-sleep-wake.md`。
 
-> ⚠️⚠️ **2026-09-12 拓扑更正：面板栈本体已迁 Windows（`E:/orzmc`，见 `references/platform-migration.md`）** —— `mcs.{SERVER_NAME}.cn` 现指向 Windows 上的 MCSM（web `10.18.0` / daemon `4.18.0`），Mac 上 `/Users/Shared/orzmc/...` 只是**迁移前的历史副本（勿直读、勿据此判断线上状态）**；Mac 已无 docker。**操作一律走 MCSM API**（凭据 `~/.hermes/.env` 的 `MCSM_LOCAL_*`）：`instance.status` 3=运行中 / `files/list|download|mkdir|copy|move|delete` / `files/download_from_url` / `files/upload` / `protected_instance/open|stop|command`。升级实测流程 + 配置迁移 + 备份清理 → `references/test-server-upgrade-sop.md`；配置补键工具 `scripts/config_merge_defaults.py`。
+> ⚠️⚠️ **2026-09-12 拓扑更正：面板栈本体已迁 Windows（`E:/orzmc`，见 `references/archive/platform-migration.md`）** —— `mcs.{SERVER_NAME}.cn` 现指向 Windows 上的 MCSM（web `10.18.0` / daemon `4.18.0`），Mac 上 `/Users/Shared/orzmc/...` 只是**迁移前的历史副本（勿直读、勿据此判断线上状态）**；Mac 已无 docker。**操作一律走 MCSM API**（凭据 `~/.hermes/.env` 的 `MCSM_LOCAL_*`）：`instance.status` 3=运行中 / `files/list|download|mkdir|copy|move|delete` / `files/download_from_url` / `files/upload` / `protected_instance/open|stop|command`。升级实测流程 + 配置迁移 + 备份清理 → `references/test-server-upgrade-sop.md`；配置补键工具 `scripts/config_merge_defaults.py`。
 > ⚠️ **面板可达性依赖 Windows 侧 `cloudflared` 隧道**：2026-09-28 / 10-12 两次 `HTTP 530 + error 1033`（Argo Tunnel error）故障 → **周巡检静默空转**（配置拉取 0 文件、版本巡检部署侧全空，脚本仍报 `ok`）。**老板已于 2026-10-12 在 Windows 侧加自愈守护**。排查法：`curl -o /dev/null -w '%{http_code}' https://mcs.{SERVER_NAME}.cn/`（同域 `orzmc.{SERVER_NAME}.cn` 200 而 mcs 530 = 仅面板隧道故障）；⚠️ **巡检报告若出现「MCSM 端 0 文件 / 全部插件未部署」= 故障信号，须先探面板再下结论**。
 > 🔑 **2026-10-26 新增同类假阴性：面板 apiKey 被轮换** —— `~/.hermes/.env` 的 `MCSM_LOCAL_API_KEY` 失效时表现与隧道故障相同（`mc_version_check.py` 全部「未部署」、审计扫描 0 清单项，均不报错）。**三秒判定法**：`GET /api/auth?apikey=<key>` → `403 {"data":"密钥不正确"}` 即密钥失效（vs 隧道故障是 curl 5xx/超时）。面板侧真值在 Windows `E:\orzmc\mcsmanager\web\data\User\<uuid>.json` 的 `apiKey` 字段（`ssh win` 可读，用户 joker=实例归属者 / admin=超管）；`.env` 在 cron 模式下被安全策略禁止写入，应急可用「环境变量 + `mcsm_env._load_env` 打补丁」在内存层覆盖跑一轮，但**必须请老板更新 .env**（否则下周继续盲飞）。⚠️ 同期面板 `files/list` 单次延迟 5.7~37s、`files/download` 签发大量失败 → 全量递归扫描（~70 次 list）跑不完，改定点拉取（核心 7 件 + 关键插件配置）。
 > 🆕🔑 **2026-10-26 晚巡检实证：MCSM 配置/版本数据的首选源 = SSH 直读 Windows 实例目录，不是面板 API**。面板 `files/list` 实测 3.7~135s 抖动（26 次调用中位 8.6s），`files/download` 签发+拉流 2/5 失败、单文件 111~135s → 全量（58 件）拉不完；而 `ssh win`（{LAN_IP} / User WangA）→ `E:\orzmc\mcsmanager\daemon\data\InstanceData\<uuid>\` 直接 `tar -cf - -T <清单>` 打包回传 **58/58 秒级全取**。**纪律：① 「list 超时 8s」在慢响应期不成立（会砍掉约一半数据），实际用「8s 首档 + 50s 复审」；② 需要全量配置/部署版本时先试 SSH 直读，面板 API 仅作 SSH 不可用时兜底；③ jar 版本盘点也走 SSH `Get-ChildItem`（比签名单文件快 100 倍）。** 脚本化改造（审计 + 版本巡检默认走 SSH）列入待决策。
-> 🔴 **2026-11-02 周巡检：面板 `/download` 数据通道整体 502（不再是"慢/偶发失败"，而是全量失败）**。症状：`api/files/download` 签发 **200 + password 正常**，但 `GET https://mcs.{SERVER_NAME}.cn/download/<password>/<file>` **一律 502 Bad Gateway**（59/59），http 直连则 `RemoteDisconnected`；同时 `/api/overview` 200、`service/remote_services_list` `available:true`、`files/list` 正常 → **不是密钥/隧道/daemon 故障，而是该下载路由打通不到 daemon**。`orzmc_config_audit.sh` 因此每周必然 `STATUS: ❌ FAIL(MCSM 0 文件)`（静默降级，报告里全是"基准端缺失"）。**处置：SSH 直读兜底已实战有效**（`scp` 清单文件到 `C:\Users\WangA\hermes-tmp\`，`ssh win` 里 `cd /d <实例目录> && tar -cf - -T <清单>` 重定向回本机解包，66/66 秒级），待给 `fetch3_configs.fetch_mcsm` 加 SSH fallback（待决策 #1，见 `references/config-drift-report-20261102.md`）。
+> 🔴 **2026-11-02 周巡检：面板 `/download` 数据通道整体 502（不再是"慢/偶发失败"，而是全量失败）**。症状：`api/files/download` 签发 **200 + password 正常**，但 `GET https://mcs.{SERVER_NAME}.cn/download/<password>/<file>` **一律 502 Bad Gateway**（59/59），http 直连则 `RemoteDisconnected`；同时 `/api/overview` 200、`service/remote_services_list` `available:true`、`files/list` 正常 → **不是密钥/隧道/daemon 故障，而是该下载路由打通不到 daemon**。`orzmc_config_audit.sh` 因此每周必然 `STATUS: ❌ FAIL(MCSM 0 文件)`（静默降级，报告里全是"基准端缺失"）。**处置：SSH 直读兜底已实战有效**（`scp` 清单文件到 `C:\Users\WangA\hermes-tmp\`，`ssh win` 里 `cd /d <实例目录> && tar -cf - -T <清单>` 重定向回本机解包，66/66 秒级），待给 `fetch3_configs.fetch_mcsm` 加 SSH fallback（待决策 #1，见 `references/archive/config-drift-report-20261102.md`）。
 > 🆕🆕 **2026-11-21 第九轮升级后基线（历史，已被下一条取代）**：**paper** = Paper **26.3-257（STABLE）** + Geyser-Spigot **b1306**（实例内、代理模式下检测到 Velocity 后自禁用）+ ViaRewind 4.2.0 + WG 7.0.21 + OrzMC 1.0.31-dev.435；**folia** = Folia **26.3-26（STABLE）** + Geyser-Spigot **b1306** + EE 3.26.11.15 + SCore 5.26.11.15 + WG 7.0.19；**入口代理** = Velocity **4.3.1-45（4.3.1 稳定线唯一 build，本批未动）** + Geyser-Velocity **b1306** + EaglercraftXServer 1.1.1；**Exa** = 本批同步后回填。三实例常驻（面板 status=3），启动验收实测：paper `Done (114.77s)`、folia `Done (109.54s)`、velocity `Done (6.57s)` + Geyser `Done (5.04s)`（signaling `0.0.0.0:19132`）。升级件 sha256 测试服 6/6 一致；旧件备份 `E:/orzmc-backups/pre-upgrade-20261121`；本批升级包 `E:/orzmc/packages/upgrade-20261121`。
 > 🆕🆕🆕 **2026-12-14 基线（当前权威）**：paper **26.3-277** + Geyser-Spigot **1316**；folia **26.3-31** + Geyser-Spigot **1316** + EE **3.26.11.28** + SCore **5.26.11.28**；velocity **4.3.1-45** + **OrzMCLobby 1.5.0** + **LimboAPI 1.2.0-lightfix** + Geyser-Velocity + EaglercraftXServer 1.1.1。**拓扑变了：只有 velocity 常驻，paper/folia 按需睡醒**（`status=0` 正常）；旧 jar 保留作回滚件（ADR-042）。EzShops 两台实例已换自建 `2.5.9`（smp/207 items/12 分类/YAML 事务）。基线常量在 `scripts/orzmc_selfcheck.py:BASELINE`，改核心/插件版本时同步这里 + 那里。
 > 📜 **2026-11-16 第八轮基线（历史）**~~当前权威~~：**paper** = Paper **26.3-253（STABLE）** + Geyser-Spigot **b1303**（实例内、被 Velocity 自动停用）+ LP 5.5.91 + WG 7.0.21 + WE 7.4.6 + OrzMC 1.0.31-dev.435（beta 通道）；**folia** = Folia **26.3-8（STABLE，26.2 线 11-15 EOL → 首次跨线）** + Geyser **b1303** + EE **3.26.11.15** + SCore **5.26.11.15** + WG 7.0.19（元数据含 26.2/26.3，刻意不跟 7.0.21）+ OrzMC 1.0.29-dev.427；**入口代理** = Velocity 1.7.2-26.3 + Geyser-Velocity **b1303**（生效 Geyser）；**Exa** = Paper 26.3(253) + Geyser **b1303** + WG **7.0.21** + OrzMC 1.0.30。**两实例按老板决策保持停止**（启动验收/世界数据升级由老板自用触发）；升级件 sha256 测试服 6/6、Exa 回读 2/2 一致；旧件备份 `upgrade-bak-20261116`（paper 2 件 / folia 4 件，已清三个跨轮旧备份）；交付包 `~/Downloads/orzmc-upgrade-20261116`（8 jar / zip 246MB）。
 > 📜 **2026-11-09 第七轮基线（历史）**：~~当前权威~~ →**paper** = Paper **26.3-246（STABLE）** + Geyser **2.12.1-b1298** + LuckPerms **5.5.91** + WorldGuard **7.0.21** + voicechat 2.6.25 + GriefPrevention 16.18.8 + Via 5.12.2 + GrimAC 2.3.74 + OrzMC **1.0.30**（启动自更新）；`Done (94.1s)`。**folia** = Folia **26.2-7（按纪律不动，26.3 仍 ALPHA）** + Geyser **b1298** + LuckPerms **5.5.91** + GP3D 19.0.5 + WorldEdit 7.4.6 + WorldGuard **7.0.19（保持）** + OrzMC 1.0.30 + AxGraves **1.32.2** + ExecutableEvents **3.26.11.2** + SCore **5.26.11.2**（后三件均 release，且 **SCore↔ExecutableEvents 必须成对升**）；`Done (99.0s)`。**Exa（海外生产）** = Paper **26.3-246** + Geyser **b1298** + LuckPerms **5.5.91** + OrzMC **1.0.30**（Release）；`Done (37.4s)`。升级件 sha256 6/6 远端=本地；旧件备份 `upgrade-bak-20261109`（测试服）/ `~/.hermes/tmp/exa-bak-20261109/`（Exa）。**国内服 MCSM 因 apikey 失效仍未同步，需人工**。
 >
-> 📚 **历史基线（09-20 / 10-12 / 10-19 / 10-26 / 11-02 逐轮快照 + 协议生态演进结论）** → `references/version-baseline-history.md`（仅演进参考，**不当口径用**）。
+> 📚 **历史基线（09-20 / 10-12 / 10-19 / 10-26 / 11-02 逐轮快照 + 协议生态演进结论）** → `references/archive/version-baseline-history.md`（仅演进参考，**不当口径用**）。
 > 📚 **OrzMC 插件行为/配置语义（GeoIP、permission.yml reload 语义、member-threshold、维护文案模板、prison、耗时中文化、防刷阈值、权限四组、BackOnDeath/GetMeHome、Brigadier greedy）** → `references/orzmc-plugin-features.md`。
 >
 > ⚠️ **§ 通道纪律 + 双实例刻意差异**：核心只升 **STABLE**（现 26.3-257）；`block-versions` 的用途已从「拦 26.3 客户端」变为「堵 1.20.5–1.21.4 可利用协议」（见 Pitfalls），别照抄旧结论。paper 实例 `im.yml` = `backend: builtin` + `i18n.default_lang: en-US`；folia 实例 = `backend: easybot` + `zh-CN` —— **老板 2026-09-12 明确确认的刻意设计（paper 专测英文语言包 + 内置直连，folia 测 EasyBot 网关），两条 IM 通道并行保留：勿统一、勿改语言**。
 
 - **旧 API `api.papermc.io/v2` 已完全废弃（410 Gone）**——用 fill-data 新机制（`parse_papermc.py` 封装）
 - ⚠️ **PaperMC 通道判定（新）**：fill API 的 build 对象带 `channel` 字段（STABLE/BETA/ALPHA）——「最新版」不等于「可上线版」，升级前先看 channel；本会话脚本查询：`https://fill.papermc.io/v3/projects/paper/versions/26.2/builds/latest`
-- **插件基线（历史快照 2026-08~09，完整版已外置）**：OrzMC 1.0.17→1.0.24 演进、EzShops 2.5.9（yaml 存储）、voicechat 2.6.21、**GrimAC 渠道/处罚阈值/VL 语义/误报源/6 分类 kick 实测**、LoginSecurity `ls.bypass` 事件、LuckPerms/SkinsRestorer/WE 限额等全部细节 → `references/plugin-baseline-legacy.md`；GrimAC 调优专项 → `references/grimac-tuning.md`。**当前版本一律以上方 2026-10-19 基线行为准。**
+- **插件基线（历史快照 2026-08~09，完整版已外置）**：OrzMC 1.0.17→1.0.24 演进、EzShops 2.5.9（yaml 存储）、voicechat 2.6.21、**GrimAC 渠道/处罚阈值/VL 语义/误报源/6 分类 kick 实测**、LoginSecurity `ls.bypass` 事件、LuckPerms/SkinsRestorer/WE 限额等全部细节 → `references/archive/plugin-baseline-legacy.md`；GrimAC 调优专项 → `references/grimac-tuning.md`。**当前版本一律以上方 2026-10-19 基线行为准。**
 
 ## 三目录铁律（程序 / 数据 / 备份）
 
@@ -455,7 +395,7 @@ python3 ~/.hermes/skills/gaming/orzmc/scripts/exa_sync_plugins.py --plan plan.js
 - **调度**：Windows cron `orzmc-monday-report`（`1404c6fc14f8`，周一 09:15，`deliver=origin`）的**第 2 段**；也可单跑 `mc_version_check.py`。Mac 端旧 job `d81c8325fe8b` 已 paused
 - **脚本逻辑**：**部署侧读本机实例 jar 文件名**（`mcsm_env.py` 本地适配器） + 21 插件各官方渠道最新版（Modrinth/Hangar/GitHub/metadata.luckperms.net/geysermc）（读 jar 内 plugin.yml/paper-plugin.yml）
 - **输出**：对比表 + 状态（✅一致 / ⚠️有更新 / ➖本地构建 / ➖稳定 / ❓查询失败）+ 差异汇总。⚠️ `➖` 有三种含义（本地构建 / 稳定无渠道 / 未部署），**回答「几项是本地构建版」只数 `➖本地`**，不要复述 `orzmc_monday_report.parse_version()` 的合计数（它把三种 `➖` 都算进 `local`）→ 口径与两个扫描盲区见 `references/version-check-pitfalls.md`「计数口径」
-- **渠道映射**（CHANNEL dict）：OrzMC=hangar；EzShops/LoginSecurity/DeathChest/GetMeHome=**local**（本地打包，不提示升级）；BackOnDeath/Vault=**stable**（无渠道）；Essentials=github；Geyser-Spigot=geyser；CustomWorldHeight=**modrinth**（Hangar 无此插件，2026-08-15 修正）；**F3F4Perms=modrinth（slug: f3f4perms）；packetevents=modrinth（⚠️ CHANNEL key 必须小写 `packetevents`——jar 内 plugin.yml name 是小写，deploy dict 以 pname 为 key 会匹配不上大写 key）**；其余=modrinth
+- **渠道映射**（CHANNEL dict）：OrzMC=hangar；**EzShops=github**（查 `ez-plugins/EzShops` releases/latest；它已回官方版，**再改成 `local` 会让它永远只报 `➖本地` 而漏报新版**）；LoginSecurity/DeathChest/GetMeHome=**local**（本地打包，不提示升级）；BackOnDeath/Vault=**stable**（无渠道）；Essentials=github；Geyser-Spigot=geyser；CustomWorldHeight=**modrinth**（Hangar 无此插件，2026-08-15 修正）；**F3F4Perms=modrinth（slug: f3f4perms）；packetevents=modrinth（⚠️ CHANNEL key 必须小写 `packetevents`——jar 内 plugin.yml name 是小写，deploy dict 以 pname 为 key 会匹配不上大写 key）**；其余=modrinth
 - **已知坑（10 条：build 号/license 映射/平台过滤/前缀漏报…）** → `references/version-check-pitfalls.md`
 
 ### 6b-2. ⚠️ MCSM 面板「账号级限流」与大文件投递（2026-09-19 实测血泪）
