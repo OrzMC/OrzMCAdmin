@@ -92,8 +92,8 @@ RAW_FNAME = {}
 #      凡「文件名不含版本号」的插件（SkinsRestorer/Vault/BackOnDeath/deathchest/GriefPrevention）
 #      升级后必须同步改这里；更稳的做法是从实例 logs/latest.log 的 `Loading server plugin X vY` 反解。
 FNAME_FALLBACK_VER = {
-    "BackOnDeath": "0.4", "GriefPrevention": "16.18.7", "SkinsRestorer": "15.12.6",
-    "Vault": "1.7.3-b131", "Geyser-Spigot": "2.11.2-SNAPSHOT", "DeathChest": "3.0.1",
+    "BackOnDeath": "0.4", "GriefPrevention": "16.18.8", "SkinsRestorer": "15.12.7",
+    "Vault": "1.7.3-b131", "Geyser-Spigot": "2.12.2-SNAPSHOT", "DeathChest": "3.0.1",
     "GriefPrevention3D": "18.4.8", "VaultUnlocked": "2.20.3",
 }
 # 仅 folia-test 实例部署的插件（第二张表用；避免与 paper 表重复列同版本项）

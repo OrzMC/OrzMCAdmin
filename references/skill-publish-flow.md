@@ -64,6 +64,12 @@ cd .agents/skills/orzmc && git fetch -q --tags origin && git checkout -q vX.Y.Z 
 子目录各自的规则）。**白名单漏一种扩展名 = 那类文件永远进不了仓，且没有任何报错**——
 真实踩过：`scripts/*.ps1` 从未被同步，本机 4 个 PowerShell 脚本长期只在 B 存在。
 
+**镜像必须按白名单递归 `find`，不许逐目录枚举**（写死 `cp references/*.md`、`cp scripts/*.sh` 这种
+一层 glob）。逐目录枚举的盲区是**新加的子目录**：`references/archive/`、`scripts/<分组>/`（mcsm / bedrock / deploy…）
+在不改脚本的情况下被静默跳过，技能仓里缺一整批文档、且 diff 干净得毫无痕迹。
+所以：① 脚本侧用 `find <B> -type f` 按扩展名过滤后按相对路径建目录再复制；
+② 改动技能目录结构（新增/重排子目录）后，回读技能仓文件数必须与 B 的白名单命中数一致。
+
 纪律：新增或发现新扩展名时，先 `find <B> -type f | sed 's/.*\.//' | sort | uniq -c` 列出 B 的全部扩展名分布，
 逐项对照白名单补齐；**不用「文件数变多了」当判据**，因为镜像前后数量差永远对不上白名单盲区。
 

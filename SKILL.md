@@ -1,7 +1,7 @@
 ---
 name: orzmc
 description: "MC 运维唯一入口：三端服务器运维、升级、巡检与基岩支持。"
-version: 2.8.0
+version: 2.8.2
 author: Hermes Agent
 tags: [minecraft, papermc, server, maintenance, upgrade, plugin, exaroton, mcsm, luckperms, testing]
 platforms: [macos, linux, windows]
@@ -164,10 +164,10 @@ required_commands: [java, curl, tar]
 
 | 版本 | 日期 | 变更 |
 |:--|:--|:--|
+| 2.8.2 | 2026-12-25 | **证书哨兵 ARI 噪声假红**：12-23 报「过去 24h ACME/TLS 报错 52 条」全是 `tls.cache.maintenance / updating ARI`（CA 侧瞬时不可用），ARI 只是 best-effort 维护、不影响签发与常规续期（现在日志已恢复 `updated and stored ACME renewal information`）→ `caddy_cert_watch.py` 排除该条（只排除 `logger=tls.cache.maintenance` 且 msg 含 ARI；`acme_client`/续期失败照旧告警），同类报错按 `(logger,msg)` 合并计数。**哨兵过滤 error 必须逐条解析 JSON 看 logger+msg，不能按关键字一刀切** |
+| 2.8.1 | 2026-12-20 | **演练耗时与部署脚本回上游纪律入档**：① `references/deploy-backup-restore-drill.md` 的 md5 核对口径改正（原文写的逐成员 `tar -xzOf` 正是耗时真因）——列目录只跑一次、关键成员**一次** `--verbatim-files-from -T` 全提到临时目录再 md5，**整份归档只做 3 次顺序读**；耗时段重写（还原与删现场才是大头）；② 新增「上了运行树不等于完事」：热修 `E:/deploy/orzmc` 前先备份旧文件，必须回 `OrzMCDeploy` 提 PR + 打 tag；改判据/口径要同步 `docs/usage.md` + `CHANGELOG.md` + 挂演练的 cron prompt；③ `references/skill-publish-flow.md` 的镜像纪律补「必须按白名单递归 `find`，禁逐目录枚举」——新加子目录（`references/archive/`、`scripts/<分组>/`）会被静默漏发。 |
 | 2.8.0 | 2026-12-19 | **技能精简 + MC 知识收编**：① 索引改为 7 区主题分区表（一行一句话）；② 21 篇过时/快照文档 + 退役 lobby-hub 移 `references/archive/`（保留可查）；③ 治理三段（版本纪律 / 技能真源与编辑纪律 / 测试归属）与「改运行态口径同步面」外迁 `references/skill-governance.md`；④ 删 `scripts/cmp3/` 74 个未被引用的一次性探测脚本；⑤ 并入独立技能 `mcsm-instance-ops` / `velocity-plugin-dev` / `bedrock-raknet-diagnosis` / `orzmc-deploy-patterns`（14 篇文档 + 13 个脚本，原技能归档）；⑥ 清 11 处悬空引用与 `references/mineflayer-bot.md 对应的机器人开发实践（已收编，见同文件）` 失效引用；行尾统一 LF。 |
-| 2.7.24 | 2026-12-17 | **EzShops 彻底收尾（fork 清理 + 回上游版本检查）**：fork `OrzMC/EzShops` 已删 → OrzMC 子模块 `tools/EzShops` 移除（PR #365）、`.github` profile 链接改上游（PR #5 + 指针 PR #367）、本地 `E:\tmp\ezs*`/Maven/`Downloads/EzShops-2.5.6.jar` 已删；`mc_version_check.py` 里 EzShops 渠道 `local`→`github`（查 `ez-plugins/EzShops` releases/latest），实跑 `2.6.1 vs 2.6.1 ✅`；FNAME_NAME 2.5.9→2.6.1 |
-| 2.7.23 | 2026-12-17 | **EzShops 升官方 2.6.1（含我们提的 #103 修复）**：2.6.1 发布（sha256 `5e6ca98a…`，PR #104 `SchedulerAdapter` 把 `TeamShopComponent` 重试及菜单/牌子/玩家商店调度改为 region-aware），issue #103 已 CLOSED；两台实例装 2.6.1、**Folia 的 `teams-integration.enabled` 改回 `true`** 后均正常启用（207 items/12 categories、YAML 事务、3 sell wand 类型；Folia 侧重试日志落在 `Folia Region Scheduler Thread #0`，证明确实走了区域调度）。workaround 退役，详见 `references/ezshops-official-2.6.md`
-| 2.7.22 | 2026-12-14 | **EzShops 本地 fork 退役，两台测试服实例换官方 2.6.0**：官方 2.6.0（sha256 `75f3394e…`）包含我们依赖的全部上游修复（#79/#80/#81/#84/#89，`git merge-base --is-ancestor` 逐条确认）；资源文件（`config.yml`/`messages/*`/`shop/**`）与自建 2.5.9 归一化后逐字节相同 → **配置与数据零迁移**，仅新增 `sellwands.yml`（3 个默认 wand）与运行时 `sellwand-usage.yml`；paper `716c2f` 实跑通过（207 items / 12 categories、YAML 事务仓库、无 duplicate keys）。⚠️ **Folia 例外**：官方 #99 在 `TeamShopComponent.enable()` 用 `getScheduler().runTask()` 做首 tick 重试，Folia 的 `CraftScheduler` 直接抛 `UnsupportedOperationException` → `Failed to enable EzShops component`、整个插件被禁；规避 = `plugins/EzShops/config.yml` 的 `teams-integration.enabled: false`（我们没装 TeamsAPI，零损失），实测 2.6.0 在 folia 正常启用。回滚件 `E:/tmp/ezs-backup-20261214-{paper,folia}/`；上游尚未有 Folia 相关 issue，建议提 bug；新增 `references/ezshops-official-2.6.md` 并把两份自编译文档加退役横幅
+
 
 > 📜 更早变更（2.3.2 – 2.7.21）→ `references/changelog-archive.md`。本体只留最近 3 条（SKILL.md 撞过 100K 字符硬限）；新增条目把表尾移入 archive。
 
@@ -338,6 +338,12 @@ PAPER_DIR=~/minecraft-server ~/.hermes/skills/gaming/orzmc/scripts/adapters/loca
 - ⚠️ Exaroton **运行中禁止写文件**，上传/升级必须先停服
 - ✅ MCSM 端 plugins/update 实测可用（`mcsm_upload_update.py` 上传 → restart → 自动替换）
 - ⚠️ **三端插件对齐必须对比 sha256**（文件名相同≠内容相同）；MCSM 运行中 jar 读取 500（锁定），对比用启动日志 `Enabling X vY` 行
+- ⚠️ **批量插件升级（升级流水线只覆盖核心+Geyser，其余插件走手工批次）**：
+  1. 顺序固定 = 备份旧 jar 到 `E:/orzmc-backups/pre-upgrade-<日期>/{paper,folia,proxy}/` → 新 jar 落 `E:/orzmc/packages/upgrade-<日期>/plugins/{paper,folia,proxy}/` → 逐个实例**移出**旧 jar（不是复制）再放新 jar → 面板 `protected_instance/open` 起服；
+  2. 后端起服前 paper/folia 通常是 `status=0`（按需睡醒的正常态），**不需要先 stop**；代理侧 `orzmc-velocity` 常驻，换 `Geyser-Velocity.jar` 必须先面板 `stop` 再 `open`（否则 bind mount 写不进）；
+  3. **ViaVersion / ViaBackwards / ViaRewind 三件套同批升**（版本必须一致，混搭会在启动时互相抱怨）；Modrinth 每件都要核 loaders 含 paper/folia 且 `game_versions` 含当前核心线（26.3）；
+  4. 验收 = `logs/latest.log` 里 `Loading`/`Enabling` 行显示目标版本 + 无 `ERROR`，**别只看面板返回**；Geyser 日志自报的 git build 号（如 `b1347`）与 API 的 build 号（如 `1348`）本来就可能差一，sha256 一致即算升级成功；
+  5. 收尾必做：`mc_version_check.py` 的 `FNAME_FALLBACK_VER` 静态表跟着改（见 `references/version-check-pitfalls.md`），否则次日巡检把刚升的插件报成「有更新」
 
 ### 3b. OrzMC 自定义插件升级（Hangar + update 机制）
 

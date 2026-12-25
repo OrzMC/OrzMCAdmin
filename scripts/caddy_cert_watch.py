@@ -10,7 +10,7 @@
 
 有任何一项异常才打印（cron 用 no_agent，空 stdout = 不发消息）。
 """
-import subprocess, sys, datetime, pathlib
+import subprocess, sys, datetime, pathlib, json
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -95,14 +95,49 @@ elif "true" not in out.lower():
     problems.append("orzmc-caddy 容器未运行")
 
 # 4 ACME 报错
+def benign_acme_error(line: str) -> bool:
+    """ARI（ACME Renewal Information）后台刷新失败属已知噪声，不是续期失败。
+
+    Caddy 定时向 CA 拉 ARI 窗口并更新本地缓存，这是 best-effort 的：网络抖动或
+    CA 侧瞬时不可用时会连续刷出 `tls.cache.maintenance / updating ARI` 的 error，
+    但签发与常规续期不受影响（照旧按证书剩余时间续期）。ARI 正常时日志里是
+    `updated and stored ACME renewal information`。不排除它，哨兵就会假红。
+    """
+    try:
+        rec = json.loads(line)
+    except Exception:
+        return False
+    return (rec.get("logger") == "tls.cache.maintenance"
+            and "ari" in str(rec.get("msg", "")).lower())
+
+
 rc, logs = sh(DOCKER + ["logs", "--since", "24h", "orzmc-caddy"], timeout=90)
 if rc == 0:
     # 只认 TLS/ACME 子系统的 error；http.log.error.* 里的 404/EOF 是正常扫描与探测噪声
-    bad = [l for l in logs.splitlines()
-           if '"level":"error"' in l
-           and ('"logger":"tls' in l or '"logger":"http.acme_client"' in l or 'acme' in l.lower() and '"logger":"http' not in l)]
+    bad = []
+    for l in logs.splitlines():
+        if '"level":"error"' not in l:
+            continue
+        if not ('"logger":"tls' in l or '"logger":"http.acme_client"' in l
+                or 'acme' in l.lower() and '"logger":"http' not in l):
+            continue
+        if benign_acme_error(l):
+            continue
+        bad.append(l)
     if bad:
-        problems.append("过去 24h ACME/TLS 报错 " + str(len(bad)) + " 条，末条：\n    " + bad[-1][:300])
+        # 同类报错按 (logger, msg) 合并计数，避免一条刷屏把摘要淹没
+        buckets = {}
+        for l in bad:
+            try:
+                rec = json.loads(l)
+                key = (rec.get("logger", "?"), rec.get("msg", "?"))
+            except Exception:
+                key = ("?", l[:80])
+            buckets[key] = buckets.get(key, 0) + 1
+        summary = "\n".join(f"    {n}× {lg} / {msg}" for (lg, msg), n in
+                            sorted(buckets.items(), key=lambda kv: -kv[1])[:5])
+        problems.append("过去 24h ACME/TLS 报错 " + str(len(bad)) + " 条：\n"
+                        + summary + "\n    末条：\n    " + bad[-1][:300])
 
 if problems:
     print("Caddy 证书哨兵｜发现问题 " + str(len(problems)) + " 项")
