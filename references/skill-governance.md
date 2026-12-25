@@ -41,7 +41,7 @@ ViaVersion 最新一条是 `5.12.3-SNAPSHOT`，只看「最新一条」会把整
   - **绝不反向拉取**：技能仓里是脱敏占位符版，拉回本机会污染真实域名/IP。
   - **不要在 `E:/dev/OrzMC/.agents/skills/orzmc` 里直接改技能文件**：那是技能仓的 checkout（脱敏版），改动既回不到真源 B，也会被下一次发布覆盖。
   - **`160000` 守卫**：bump 指针前 `git ls-tree HEAD -- .agents/skills/orzmc` 的模式必须是 `160000`；仍是普通目录时 `git submodule update --remote` 静默 no-op，`git add -- <SUB>` 会提交工作区残留差异，产出「只改 1–2 个文件」的伪 bump PR。
-  - **镜像白名单按扩展名逐项覆盖**：白名单漏一种扩展名不报错、那类文件永远进不了仓（`scripts/*.ps1` 曾长期漏同步）→ 先 `find <B> -type f | sed 's/.*\.//' | sort | uniq -c` 列全扩展名再补规则。
+  - **镜像白名单按扩展名逐项覆盖，且必须按白名单递归 `find`**：白名单漏一种扩展名不报错、那类文件永远进不了仓（`scripts/*.ps1` 曾长期漏同步）；同理，逐目录枚举（写死 `cp references/*.md`、`cp scripts/*.sh` 一层 glob）会把**新加的子目录**（`references/archive/`、`scripts/<分组>/`）静默跳过 → 先 `find <B> -type f | sed 's/.*\.//' | sort | uniq -c` 列全扩展名再补规则；脚本侧一律 `find` 递归建目录复制，改完目录结构后回读技能仓文件数应等于 B 的白名单命中数。
   - **改技能 = 两步提交**（技能仓 PR + 主仓指针 bump PR），这是「独立版本线 / 可单独 clone」的必要成本，老板已明确接受。
   - 完整流程（脱敏规则、门禁中止处置、submodule 一次性迁移、`CLOSED+merged:true` 判读）见 `references/skill-publish-flow.md`。
 - **Mac 侧已退休**：本地技能副本移出 skills 树（`~/.hermes/skills/` 下不再有 orzmc），Mac 的两条 orzmc cron 已删除，Mac 端脚本归档在 `~/.hermes/scripts/.archive-20261116/`。Mac 只保留"接收交付文件"这一件事（`S:\` = Mac `~/Downloads`）。

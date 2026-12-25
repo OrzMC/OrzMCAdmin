@@ -140,6 +140,8 @@ openssl s_client -connect <域名>:25565 -servername <域名> </dev/null 2>&1 | 
 
 失败是静默的，因此挂了 cron `caddy-cert-watch`（每日 09:05，脚本 `%LOCALAPPDATA%/hermes/scripts/caddy_cert_watch.py`，no_agent 空输出=静默）：检查剩余天数 <21、期望子域缺证书、容器未运行、24h 内 `logger` 以 `tls` 开头的 error。注意过滤 ACME 错误时必须认 logger 名 —— `http.log.error.log0` 里的 404/EOF 是正常探测噪声，按“含 tls/acme 字样”过滤会天天误报。
 
+**ARI 刷新失败是已知噪声，不是续期失败**：Caddy 定时向 CA 拉 ARI 窗口（best-effort），网络抖动时会连续刷出 `{"level":"error","logger":"tls.cache.maintenance","msg":"updating ARI","error":"could not fully update ACME renewal info: either no issuer supporting ARI is configured for certificate, or all such failed"}`，看起来像 52 条报错其实证书全健康、续期照旧。哨兵必须逐条解析 JSON，**只排除 `logger=tls.cache.maintenance` 且 msg 含 ARI** 的条目，`http.acme_client` / 续期失败仍然告警。
+
 ## 测试服运行树：只认 Release 包（2026-11-20 定案）
 
 - 程序树 = `E:\deploy\orzmc`（**单个固定目录**，release tarball 原地覆盖升级；老板明确反对多余一层，别再搞 `orzmc-current` junction 或保留多份 `orzmc-deploy-<ver>` 目录）。`up/stop/status` 只从这里执行。
