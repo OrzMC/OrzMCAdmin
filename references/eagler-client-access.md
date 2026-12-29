@@ -47,6 +47,38 @@ PYTHONPATH="" python -c "import zipfile;print(zipfile.ZipFile('eaglerxpaper.jar'
 - 与 Geyser/Floodgate 可共存；`online-mode=true` 的正版验证服不能开箱即用（离线服才行）。
 - 它**不发客户端文件**：玩家得自己填 `wss://域名/`，或另装 EaglerWeb（上游标注未在 1.21+ 实测，不算承诺）。
 
+## 第二条无代理路线：上游 `EaglercraftXServer.jar` 直接装 Paper（独立形态）
+
+问题形如「EaglerXServer 单独装到 Paper、不放代理后面要配什么」时用本节。它与 EaglerXPaper 都是「Paper 自己当入口，不引 Velocity」，区别只是 jar 来源（上游官方包 vs 单人 fork）。
+
+**形态判据（先看文件再写配置）**：
+
+- 上游单 jar 内同时含 `plugin.yml` / `bungee.yml` / `velocity-plugin.json` → 同一包在三平台通吃；丢进 Paper `plugins/` 就是 Bukkit 插件。
+- **独立形态只读 `listener.yml` + `settings.yml`（单数 YAML）**；`listeners.yml`（`listener_list` 列表，代理形态）在独立形态下不生效。先 `ls plugins/EaglercraftXServer/` 看它真生成了哪几个文件，别把代理形态的配置贴过来。
+- **不新开端口**：Bukkit 侧靠 Paper 的 `ChannelInitializeListener` 把协议处理注入 Paper 原 Netty channel，启动日志出现 `Default listener injected into server channel successfully (PaperMC method)` 才算注入成功（Spigot 老路走反射）。Java 与网页客户端连同一个 `25565`。
+- 上游 README 明写 Bukkit 插件「不支持 1.17 以上」（26.x 上属可用但不官方支持），**不支持 Folia**，需 Java 17+。1.8.8 网页客户端进 26.3 仍靠 ViaVersion + ViaBackwards + ViaRewind。
+
+**必核的配置项（独立形态）**
+
+| 位置 / 键 | 值 | 机理 |
+|:--|:--|:--|
+| `server.properties` `online-mode` | **必须 `false`** | 开着会先发 EncryptionRequest(0x01)，插件收到立刻断连并报 `Your client does not support online mode`（`VanillaInitializer`）。正版验证只能交给 LoginSecurity/AuthMe，注意 UUID 变离线 UUID |
+| `listener.yml` `inject_address` | 等于 `server-ip:server-port`（`server-ip` 留空时写 `0.0.0.0:25565`） | 两边全零可互相匹配；一边写具体 IP 一边写 `0.0.0.0` 就**静默不注入** |
+| `listener.yml` `dual_stack` | `true`（默认） | 按首包分 HTTP/WS 与原生 TCP；关掉只剩网页客户端能进 |
+| `listener.yml` `forward_ip` / `forward_secret` | **都 `false`** | 无代理时 `forward_ip=true` 会因缺 `X-Real-IP` 直接拒连；`spoof_player_address_forwarded` 只在 `forward_ip=true` 时有意义 |
+| `listener.yml` `tls_config` | `enable_tls: false` → 只出明文 `ws://`；要 wss 就 `enable_tls: true`（+ `require_tls: true`）、`tls_public_chain_file` / `tls_private_key_file` 指向**服务器工作目录**里的 PEM（私钥 PKCS#8），`tls_auto_refresh_cert` 下改文件约 60s 热加载 | 无代理时没有反代做 TLS 终结，这层只能由插件自己扛 |
+| `listener.yml` `server_icon` | 64×64 PNG，路径相对工作目录 | 其它尺寸直接 `IllegalArgumentException: Image is not 64x64` |
+| `settings.yml` `protocols.min/max_minecraft_protocol` | 默认 3/340（1.7–1.12.2），`max_minecraft_protocol_v5: -1` | 管的是**客户端自身**的 MC 协议（1.8.8 = 47），不用为了 26.3 后端调它 |
+| `settings.yml` `enable_is_eagler_player_property` | 默认 `true`；与 ViaVersion 同装时若出现相关崩溃再置 `false` | 该 player 属性历史上让 ViaVersion 崩过 |
+| `settings.yml` `skin_service.download_vanilla_skins_to_clients` / `update_service.download_latest_certs` | 服务器能出网就留 `true`；断网环境置 `false` 并把证书手动放 `eagercert/` | 二者都要访问 `textures.minecraft.net` / `deev.is` |
+| `settings.yml` `eagler_players_view_distance` | 独立安装建议 3–6（Paper 支持，默认 `-1` 跟 Java 同值） | 网页客户端带宽低，「End of stream」类断流主要来自视距，必要时连 Paper 的 `view-distance` 一起降 |
+| `settings.yml` `enable_authentication_events` / `enable_backend_rpc_api` / `use_modernized_channel_names` | 保持 `false` | 都是代码自适应账号登录或「代理 + 后端 Spigot」才用 |
+| `plugins/EaglercraftXBackendRPC` | 独立形态**多余，可删** | 只有代理形态需要后端 RPC |
+
+Paper 侧其余：`enforce-secure-profile=false`、`server-ip` 留空、别开 `prevent-proxy-connections`；防火墙只放 `25565/tcp`（有 Geyser 再加 `19132/udp`），WS/MC 与 TLS 都复用这一个端口。
+
+**核对现状的读法**：`server.properties` 看 `online-mode` / `server-ip` / `server-port` / `enforce-secure-profile`，`plugins/EaglercraftXServer/listener.yml` 看 `inject_address` / `dual_stack` / `forward_ip` / `tls_config.enable_tls`，再对一眼已装插件里有没有 `EaglercraftXBackendRPC` 与 `eagler_players_view_distance`。跑在较新自构建版时 `settings.yml` 会有 `CONFIG.md`（1.1.1 官方文档）里没有的键（如 `skin_cache_prewarm`、`adaptive_packet_batching`），**以在跑 jar 生成的默认文件为准，别照官方文档删键**。
+
 ## 双栈（同一端口同时吃 WebSocket 和原生 TCP）怎么配
 
 机制：看每个连接的**首包**——HTTP 升级请求进 Eagler 的 WS 管线，原生 Minecraft 握手原样透传给 Paper。不需要第二个端口，Java 玩家无感。**`dual_stack` 默认就是 true。**

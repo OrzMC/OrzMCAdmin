@@ -14,9 +14,11 @@
 9. **自带版本号文件名变更**：升级后精确映射表 `FNAME_NAME` 未命中 → 该行显示「未部署」+ 未识别 jar 告警（假阴性）。已加 `PREFIX_NAME` 前缀兜底 + `resolve_name()`（精确表优先→最长前缀匹配），Geyser build 号改用扫描到的真实文件名解析——**带版本号文件名的插件升级后无需再改脚本**。
 10. **`PREFIX_NAME` 自身也会漏**：`GriefPrevention3D-18.4.8.jar` / `SkinsRestorer-15.12.6.jar` 这类改名后仍报「未识别 jar」→ 已补 `GriefPrevention3D-`/`GriefPrevention-`/`SkinsRestorer-`/`deathchest-`/`BackOnDeath-`/`Vault-` 前缀。⚠️ **纪律：凡出现「未识别 jar」告警必须当场补映射**；补完当场跑一次脚本确认告警消失。
 11. **Modrinth 同一个 `version_number` 会有多条 version 对象（每 loader/渠道一条）**：Geyser 的 `2.12.1-b1316` 下同时挂着 `Geyser-Velocity.jar` 与 `Geyser-Spigot.jar` 两条独立记录。按「取第一条 version_number 匹配的」写脚本，只会拿到 Velocity 那条，后端 jar 静默缺失。→ **匹配到 version_number 后要遍历该 number 的 ALL 条 version，按 `files[].filename` 选件**。
+11.1 **但 Modrinth 并非每个 build 都挂全平台件**：实测新版 Geyser 的 `version` 数组里可能只有 `Geyser-Velocity.jar` 一条、**没有 `Geyser-Spigot.jar`** → 想拿 Spigot/后端件就不能走 Modrinth，改走 GeyserMC 官方下载 API `https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest`（`version`/`build` + `downloads.{spigot,velocity,...}` 各平台文件名）。⚠️ 连带坑：升级段把「渠道根本没提供的平台件版本」写成硬验收 needle → 该段必然 ❌ → 整段判「无有效结果」rc=1，且脚本里 `if ok_all:` 之后的所有下游动作（Exaroton 同步、交接包上传）被一起短路，线上生产这轮什么都没拿到 —— 这才是要报给对方的问题。门禁式验收要写成「只有真的下载/替换了该件才纳入 needle」，或按 `got.get(<key>)` 条件拼接。
+11.2 **`❓查询失败` 行的排查顺序**：先看 `CHANNEL` 有没有这个插件、再看 slug 是否对（GP3D 是 `griefprevention-3d`，见坑 14），最后才是网络/限流；`❓` 不代表服务器有问题，汇报时别把它算成故障项。
 12. **Geyser 没有 `release` 类型**：其所有 build 都是 `version_type=beta`（渠道就这样），按「只收 release」过滤会把 Geyser 整项判成「无新版」。→ Geyser 例外处理：取最新 build（无论 beta/alpha），用 build 号比对；其余插件仍严守 release。
 13. **Modrinth `loaders` 查询参数必须 URL 编码**：`json.dumps` 产生带空格的 `["paper", "spigot"]` → `http.client.InvalidURL`。用 `urllib.parse.urlencode({"loaders": json.dumps(loaders)})`。
-14. **常用 slug 速查**：`chunky`、`decentholograms`、`placeholderapi`、`toolstats`、`score`(SCore)、`executableevents`、`axgraves`、`voicechat`、`simple-login`、`griefprevention-3d-subdivisions`（GP3D，**不是** `griefprevention3d`——后者是无关老项目）。LuckPerms 不在 Modrinth 常规分发，走 `metadata.luckperms.net/data/all`（见第 6 条）。
+14. **常用 slug 速查**：`chunky`、`decentholograms`、`placeholderapi`、`toolstats`、`score`(SCore)、`executableevents`、`axgraves`、`voicechat`、`simple-login`、`griefprevention-3d`（GP3D；`griefprevention-3d-subdivisions` / `griefprevention3d` 均 404）。**改 slug 前先 `GET https://api.modrinth.com/v2/project/<slug>` 验证**：404 = 该 slug 不存在（巡检里表现为 `❓ 查不到渠道`），200 才算数；不要凭印象拼 slug。LuckPerms 不在 Modrinth 常规分发，走 `metadata.luckperms.net/data/all`（见第 6 条）。
 
 ## 升级插件后必做：同步 `FNAME_FALLBACK_VER` 静态表
 
@@ -60,7 +62,7 @@
 
 ### 回答「哪些是本地构建」时还要补的两类盲区
 
-- **映射表缺名 = 不进任何计数**：`FNAME_NAME`/`PREFIX_NAME` 没登记的自研或本地修补 jar 不会出现在表里，也不计入任何档（`RealTime` 是自研、`toolstats-*-fix` 是本地修补；`Chunky`/`DecentHolograms`/`PlaceholderAPI` 是第三方原版）。见坑 9/10：**「未识别 jar」告警本身就是漏报信号**。
+- **映射表缺名 = 不进任何计数**：`FNAME_NAME`/`PREFIX_NAME` 没登记的自研或本地修补 jar 不会出现在表里，也不计入任何档（`RealTime` 是自研；`toolstats-*-fix` **不是本地修补**——`-fix` 是 Modrinth 官方发布的后缀，我方 jar 与官方 `2.0.8-fix` 的 sha256 逐字节一致，只删了 3 条 debug 日志；`Chunky`/`DecentHolograms`/`PlaceholderAPI` 是第三方原版。这 5 只 2026-12-27 已补进 `PREFIX_NAME`/`CHANNEL`/`latest`）。见坑 9/10：**「未识别 jar」告警本身就是漏报信号**。
 - **Velocity 实例整个不在扫描范围**：脚本只扫 paper/folia，代理侧的自研与本地修补（`OrzMCLobby`、`limboapi-*-lightfix` 这类）永不出现在表里。
 
 结论形状：先给「真·本地构建」清单，再单列「报告合并计入的 `➖稳定`/未部署」，最后补一句本次扫描盲区 —— 直接报一个总数会被追问到底哪几项。

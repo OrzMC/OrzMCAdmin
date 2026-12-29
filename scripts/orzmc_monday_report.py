@@ -81,10 +81,13 @@ def parse_config(txt):
     other = _f(r"^对比端:\s*(.+)$", txt) or ""
     base = base.replace("件配置", "件").replace("件（", "件（")
     other = re.sub(r"^Exaroton\s*", "", other)
+    raw = _f(r"^差异:\s*(.+)$", txt) or ""
+    m = re.match(r"^(.*?)\s*（另对比端缺失\s*(.+?)）$", raw)
     d = {
         "base": base,
         "other": other,
-        "diff": _f(r"^差异:\s*(.+)$", txt),
+        "diff": (m.group(1).strip() if m else raw),      # 只算两端都存在的文件的真实配置差异
+        "missing": (m.group(2).strip() if m else ""),    # 单端独有（不计入漂移）
     }
     d["ok"] = bool(d["base"] and d["diff"])
     d["clean"] = bool(re.search(r"核心 0 件\s*/\s*插件 0 件", d["diff"] or ""))
@@ -92,7 +95,7 @@ def parse_config(txt):
 
 
 def parse_version(txt):
-    d = {"ok": False, "rows": 0, "latest": 0, "local": 0, "unknown": [],
+    d = {"ok": False, "rows": 0, "latest": 0, "local": 0, "unknown": [], "avail": [],
          "paper_up": _c(_f(r"^核心:\s*Paper核心\s*(\S+)", txt)),
          "folia_up": _c(_f(r"^Folia核心:\s*([^\s（(]+)", txt))}
     for line in txt.splitlines():
@@ -109,6 +112,17 @@ def parse_version(txt):
             d["local"] += 1
         else:
             d["unknown"].append("%s %s" % (_c(m.group(1)), _c(m.group(2))))
+    # 「⚠️ 有更新可用：」下的「  • 名字 旧 → 新」条目（含 folia 独有插件与 Folia 核心）
+    grab = False
+    for line in txt.splitlines():
+        if line.startswith("⚠️ 有更新可用"):
+            grab = True
+            continue
+        if grab:
+            if line.startswith("  • "):
+                d["avail"].append(_c(line[4:]))
+            elif line.strip():
+                grab = False
     d["ok"] = d["rows"] > 0
     return d
 
@@ -159,14 +173,22 @@ def parse_patrol(txt):
 
 
 # ------------------------------------------------------------------ 渲染
-def build_todo(cfg, ver, pat, failed):
+def _upgraded_this_run(pat, up):
+    """版本巡检（先跑）看到 Paper 落后、升级流水线（后跑）本批已升到目标 build → 不再当待办"""
+    bid = pat.get("paper_latest")
+    if not bid or not up:
+        return False
+    return any(("paper-%s" % bid) in a for a in (up.get("actions") or []))
+
+
+def build_todo(cfg, ver, pat, failed, up=None):
     todo = []
     # 2026-12-14 起 paper/folia 平时休眠是正常的（玩家进服由等待屋唤醒），只有容器级异常才进待办
     backend = pat.get("backend_bad") or pat.get("down") or []
     if backend:
         names = "、".join(backend)
         todo.append("**后端实例异常**：%s 运行中却探测失败 → 查 velocity 日志与面板（休眠不算异常）" % names)
-    if pat.get("paper_behind") not in (None, "0"):
+    if pat.get("paper_behind") not in (None, "0") and not _upgraded_this_run(pat, up):
         cur, build = pat.get("paper_cur") or "?", pat.get("paper_latest") or "?"
         tgt = "%s-%s" % (cur.rsplit("-", 1)[0], build) if "-" in cur else build
         todo.append("**Paper 落后 %s 个 build**：%s → %s" % (pat["paper_behind"], cur, tgt))
@@ -177,6 +199,10 @@ def build_todo(cfg, ver, pat, failed):
         todo.append("**日志 %s 条 ERROR**：Geyser 与 packetevents/GrimAC 管道冲突（已知，非致命）" % pat["errors"])
     for u in (ver.get("unknown") or []):
         todo.append("**版本待核**：%s（查不到上游渠道）" % u)
+    for a in (ver.get("avail") or []):
+        if "Geyser" in a or a.startswith("Paper ") or a.startswith("Folia "):
+            continue          # 核心/Geyser 归升级流水线管，不在待办里重复
+        todo.append("**可升级**：%s" % a)
     for b in failed:
         n = len(b.get("out") or "")
         why = "rc=%s 但 stdout 为空（脚本被 import 劫持/静默退出最常见）" % b["rc"] if b["ok"] else "rc=%s" % b["rc"]
@@ -210,7 +236,7 @@ def render(now, blocks, outdir, full_path):
     # 注意：rc=0 但解析不出内容同样算失败（实测 orzmc_weekly_patrol 曾因 import 劫持静默退出、rc=0）
     failed = [b for b in blocks if not (b["ok"] and b["parsed"].get("ok"))]
     secs = sum(b["secs"] for b in blocks)
-    todo = build_todo(cfg, ver, pat, failed)
+    todo = build_todo(cfg, ver, pat, failed, up if len(blocks) > 3 else None)
     backend_down = bool(pat.get("backend_bad"))
 
     L = ["# OrzMC 周一总报告 · %s" % now.strftime("%m-%d"), ""]
@@ -230,8 +256,9 @@ def render(now, blocks, outdir, full_path):
         c = "⚠️ %s" % (cfg.get("diff") or "有差异")
     if not ver.get("ok"):
         v = "❌ 失败"
-    elif ver.get("unknown"):
-        v = "⚠️ %d 项最新 / %d 项待核" % (ver["latest"], len(ver["unknown"]))
+    elif ver.get("unknown") or ver.get("avail"):
+        v = "⚠️ %d 项最新 / %d 项待核 / %d 项可升级" % (
+            ver["latest"], len(ver["unknown"]), len(ver["avail"]))
     else:
         v = "✅ %d 项全部最新" % ver["latest"]
     p = "🔴 后端异常" if backend_down else ("✅ 全部正常" if pat.get("ok") else "❌ 失败")
@@ -284,15 +311,25 @@ def render(now, blocks, outdir, full_path):
             return "%s-%s" % (cur.rsplit("-", 1)[0], build) if cur and "-" in cur else build
         if pat.get("paper_cur"):
             behind = pat.get("paper_behind")
+            if behind in (None, "0"):
+                _pv = "✅"
+            elif _upgraded_this_run(pat, up):
+                _pv = "✅ 本批流水线已升"
+            else:
+                _pv = "⬆ 落后 %s" % behind
             L.append("| Paper | %s | %s | %s |" % (
-                pat["paper_cur"], _full(pat["paper_cur"], pat.get("paper_latest"), ver.get("paper_up")),
-                "✅" if behind in (None, "0") else "⬆ 落后 %s" % behind))
+                pat["paper_cur"], _full(pat["paper_cur"], pat.get("paper_latest"), ver.get("paper_up")), _pv))
         if pat.get("folia_cur"):
             L.append("| Folia | %s | %s | ✅ |" % (
                 pat["folia_cur"], _full(pat["folia_cur"], pat.get("folia_latest"), ver.get("folia_up"))))
-        L.append("| 插件 %d 项 | — | — | %s |" % (
-            ver["rows"], "✅ 全部最新" if not ver.get("unknown")
-            else "⚠️ %d 项待核" % len(ver["unknown"])))
+        _pv_cell = " / ".join(x for x in (
+            ("⚠️ %d 项待核" % len(ver["unknown"])) if ver.get("unknown") else "",
+            ("⬆ %d 项可升级" % len(ver["avail"])) if ver.get("avail") else "") if x) or "✅ 全部最新"
+        L.append("| 插件 %d 项 | — | — | %s |" % (ver["rows"], _pv_cell))
+        for a in (ver.get("avail") or []):
+            if "Geyser" in a or a.startswith("Paper ") or a.startswith("Folia "):
+                continue
+            L.append("  - 可升级 %s" % _c(a))
         if ver.get("local"):
             L.append("")
             L.append("插件中 %d 项为本地构建版（无上游渠道，以本地为准）。" % ver["local"])
@@ -302,7 +339,10 @@ def render(now, blocks, outdir, full_path):
         L += ["## 配置（本机 vs Exaroton）", "",
               "- 本机 %s" % _c(cfg.get("base")),
               "- Exaroton %s" % _c(cfg.get("other")),
-              "- 差异 %s" % _c(cfg.get("diff")), ""]
+              "- 差异 %s（仅两端都有的文件）" % _c(cfg.get("diff"))]
+        if cfg.get("missing"):
+            L.append("- 对比端缺失（单端独有，不计漂移）%s" % _c(cfg.get("missing")))
+        L.append("")
 
     # 升级流水线（第四段）
     if len(blocks) > 3:

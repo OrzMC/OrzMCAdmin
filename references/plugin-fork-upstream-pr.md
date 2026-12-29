@@ -79,6 +79,22 @@
 
 🔴 **落地时最容易毁数据的一步**：升级只换 jar，**不要照抄「全新安装」流程里的 `rm -rf plugins/<Plugin>`**——插件只在 mode 目录不存在时才用 jar 内默认值，留着数据目录就安全，删掉则经济调参、语言包一起没了。上游若新增了语言键，正确动作是 `diff` 数据目录副本 vs jar 内新版、把新键补进数据目录，而不是整份覆盖（覆盖会丢本地文案）。
 
+## 9.0 先问「这是不是上游自己已经发了的修复」
+
+决定要提上游 issue/PR 前，先排除「上游作者自己已发 hotfix，只是改了个版本后缀」：
+
+1. **对 sha256，不对文件名**：部署 jar `sha256sum` vs 上游同版本资产；逐字节一致 = 官方发布，**我们什么都没有改**，不要把它写进「本地修补」清单（`-fix` / `-lightfix` 后缀本身不是证据，作者自己也会用 `-fix`）。
+2. **看改动落在哪**：`unzip` 两个相邻 release 到两目录 `diff -rq a b` 锁定变化文件，再 `javap -c -p <cls>` 或 `strings` 抽字符串常量做 diff —— 能精确说「删了 3 条 debug 日志、逻辑零改动、没碰数据格式」，比读 changelog 可靠。
+3. **判「上游已修」的其余两路**：上游仓库 releases 列表**最新版本是否就是那个后缀版**，加上 `commits?since=<上一版日期>` 看有没有后续代码提交（两者都空 = 上游已收尾）。
+4. 结论口径：已是上游最新修复版 → 无需提 issue/PR，只把版本巡检的 `CHANNEL`/映射登记上，然后回答「已是最新，✅」。上下游多是用自有实现或改名发版顶掉同类 PR（见 §8 第 5 步）。
+
+### 9.0.1 「我们这个 fork 到底比上游多改了什么」对外回答模板
+
+- **基线必须是上游发行 tag 的 SHA**（`git diff <tag-sha>..HEAD --stat -- src`），不是 `upstream/main`——fork 里常没有 upstream remote，工作树 `orig` 也早于我们；`a8cbe35` 这种 release commit 加 tag 号才对得上「上游 v3.0.1」。
+- 逐文件读完 diff，每个改动翻译成**玩家可见现象**（丢物品 / 污染刷屏 / 卡服）而不是「改了某某方法」；`build.gradle` 的 toolchain 升级单列一行，别混进 bug 修复计数。
+- 顺手查我们自己提过的 PR：`gh pr list -R <up> --state all`、`gh pr view <n> --json state,createdAt,mergeable,comments`、`gh api repos/<up>/issues/<n>/comments --jq 'length'`。**PR 开着但 0 评论 + 子仓库 `pushed_at` 停在几个月前 = 上游停摆**，回答直接写「修复未合入，上游不活跃，继续用 fork」并建议只 ping 一次，别写「等上游合并」。
+- 同题多个 PR（一个被 close、一个 open）要说明「哪个是有效 PR」，否则老板会以为我们提了两次。
+
 ## 9. 「已发布的最新版」到底含不含我们的修复 —— 静态核验三查
 
 `main` 修好 ≠ 发布版修好。老板问「最新发布版能不能直接用」时，**必须下载官方产物核对，不能拿 `main` 的源码状态回答**。
@@ -126,7 +142,45 @@ gh release download v<ver> -R <up> -p "*.jar" --clobber -D /tmp/<x>
 7. **版本巡检脚本的渠道要改**：`CHANNEL["<Plugin>"]` 从 `local` 改成官方渠道并补 `releases/latest` 查询 + `FNAME_NAME` 改到现文件名，否则它继续按「本地打包」跳过比对，上游再发版也不报警（细则与验收 → `version-check-pitfalls.md`）。
 8. **收尾要扫的「非仓库」面**（漏一处就留一个假活口）：`~/Downloads` 里旧版 jar、实例 `plugins/<Plugin>/` 下升级期的 `config.yml.bak-<日期>` 备份（确认现行配置已是目标值再删，删的是备份不是数据目录）、`hermes/skill-repo` 之类的陈旧技能克隆。**`plugins/<Plugin>/` 里的 `config.yml`/`messages`/`shop/` 是运行数据，保留不动**；`sellwand-usage.yml` 这类运行时文件首次用时才生成，首启后没有不是残留。扫描结论要按「已清 / 有意保留（历史快照·存档文档·运行数据）/ 待授权」三档给。
 
+## 12. 上游不活跃时的路线选择（催 PR / 要维护权 / fork 自发布）
+
+老板问「上游都不动了，能不能提 PR 或申请当维护者、要不要我们发布 fork」时，给一张**每插件一行**的路线表（活跃度证据 / 我方 PR 状态 / 上游反应 / 建议路线），不要泛泛回「可以提 PR 试试」。三个判据各管一件事，混用会判错：
+
+1. **上游会不会合外部补丁** —— 看**最近一次合并外部 PR 的日期**（`gh api repos/<up>/pulls?state=closed` 里 `merged_at` 非空的那条），不是看 `pushed_at`；`pushed_at` 很新常常只是作者自己提交 + 依赖升级 bot。
+2. **owner 本人在不在** —— `gh api users/<owner>` 与他在其它仓的 `pushed_at`。owner 活跃但本仓多年零外部合并 = 只维护自己的功能、不吃社区补丁，催 PR 意义不大。
+3. **我方 PR 被分诊过没有** —— `comments == 0` 的 open/closed PR 是**没被看过**，不是被否；被无评论关闭还要再核两路（上游是否用自己的提交实现了同一修复 → 取 `upstream/main` 源码逐段对读，见 §8 第 4 步、§9.0）。**PR 被关 ≠ 修复没进上游；PR 开着 ≠ 上游已修。**
+
+三条路线，按上游形态选：
+
+| 路线 | 成立条件 | 动作 |
+|:--|:--|:--|
+| 继续催上游 PR | 近一年有合并外部 PR 的记录 | 在现有 PR 下 ping **一次**（写清已投产多久、零回归、愿长期跟新 MC 版本），别反复开新 PR；同时可在同一线程里问 collaborator 或 repo transfer |
+| 要维护权 | 只在上游**主动表态愿意**后成立 | GitHub 没有「申请成为维护者」的表单、也没有仲裁流程：只有 owner 在仓库 Settings 加 collaborator 或 transfer repo。所以只说「请加我为 collaborator / 转移仓库」，**不能向老板承诺「我们去申请」** |
+| fork 自行发布 | 多年不合并外部 PR / 仓库已弃用 | fork 整理到 `OrzMC/<name>`，版本号跃到明显不同的号（如 `3.4.0`），README 标 fork + 上游链接 + 差异清单，发 GitHub Release，再建 Modrinth/Hangar 项目 |
+
+fork 自发布前核四件事：
+
+- **许可证**：MIT / Apache-2.0 可 fork 发布（保留 LICENSE，Apache 另需 NOTICE 与「已修改」声明）；AGPL 必须同时开源修改版并给源码链接。
+- **slug 能不能注册**：`GET https://api.modrinth.com/v2/project/<slug>` 返回 404 = 可注册；返回 200 时再看 `/project/<slug>/members` —— 同名项目常是社区旧 fork，别当成上游官页。Hangar 用两段式 `/api/v1/projects/<owner>/<slug>`。
+- **分发渠道绑定原 owner 账号**：SpigotMC 资源页 / Hangar 项目 / Modrinth 项目都不能随 fork 过户。结论写成一句：**想让修复进原渠道就只能合上游；拿不到维护权就别指望原渠道，fork 自发布走新项目页。**
+- **差异与迁移**：README 写清与上游的差异（修了哪些）、升级是否动数据；旧上游页的用户要能一眼看出该用哪个。
+
+对外动作（PR 评论、私信 owner、新建发布页）**先把文案给老板过目再发**。
+
+### 12.1 fork 自发布的落地顺序（先推后打 tag）
+
+选「fork 自发布」之后按这个顺序走，踩过的坑都在步骤里：
+
+1. **先对齐远端再动手**：`git fetch origin && git rebase origin/<default>` 之后再 bump 版本 + 构建 + 打 tag。本地 fork 的默认分支常落后于 `origin`，先 commit 再 push 会被拒；被拒后 rebase 会让**已打的 tag 落在旧提交上**，于是 release jar / tag / 源码三者分叉（汇报时还得解释一遍）。
+2. **版本号改全**：`build.gradle.kts`、`pom.xml`、`src/main/resources/plugin.yml` 一起改；构建后 `unzip -p build/libs/*.jar plugin.yml | grep -i version` 回读确认（只看源文件不算验过）。
+3. **tag 只在 push 成功之后打，且绝不 force-push tag**：重打 tag 属破坏性推送（审批门 + 已拉过的下游会拿到不一致历史）。一旦已经分叉，直接发下一个版本号比修 tag 干净——并且要在汇报里明说「release jar 对应 tag，master 多了一笔依赖 bump」别假装一致。
+4. **Release 的正文字典走文件**：`gh release create vX.Y.Z build/libs/X-Y.Z.jar --notes-file <notes.md>`。`--notes-file` 必须给**原生 gh 看得懂的路径**（`C:/...` 或 `$LOCALAPPDATA/...`），给 MSYS 的 `/c/...` 会报 `The system cannot find the path specified`；正文含反引号一律用文件，不用 `--body`（见 §6）。
+5. **发完回读三样才算完**：`gh release view vX.Y.Z --json tagName,assets`（资产名+字节数）、`gh pr view <n> --json state,mergeable`（上游 PR 状态）、`git diff vX.Y.Z master --stat`（tag 与 master 有没有漂）。
+6. **渠道页缺 token 就如实写「未发布」**：本机没有 HANGAR/MODRINTH token 时（`env | grep -iE 'hangar|modrinth'`、`gh api orgs/<org>/actions/secrets` 查），脚本侧把 `hangarPublish` 之类的插件块先配好，交付口径写「提供 token 或人工建页后 `./gradlew hangarPublish`」，**不要写成已发布到 Modrinth/Hangar**。GitHub API 的读一律走 `gh`（认证在 gh 里）；裸 `urllib` 调 `api.github.com` 未认证会 401。
 ## 11. 技能改动的发布流
 
 改完本机技能真源后走 `orzmc_publish.sh --merge` 发布（前置：两个克隆都在 main；会把技能 PR 合并 + 打 tag + bump 主仓指针），细节与失败恢复看 `skill-publish-flow.md`。发布后两个克隆各 `git pull --ff-only` 再回读 `version:` 与 `.agents/skills/orzmc` 的 gitlink。
 
+## 13. 台账（开过的 PR / issue 去哪查）
+
+每一次对外动作（PR、issue 追评、发布 fork、建 Modrinth/Hangar 页）当天就记进 `upstream-tracking.md`：项目 / 上游 / 我们的动作 / 当前状态与链接 / 下一步与复查日。**季度复查**（下一次写在文档头）；连续两个季度无回复 → 判「上游已弃」，转 fork 自维护。文档里也记了渠道权限与 token 现状（哪些步骤被 token 卡住），免得下一轮又从头查一遍。
