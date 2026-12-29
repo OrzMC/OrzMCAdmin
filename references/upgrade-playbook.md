@@ -40,9 +40,15 @@ cd /e/deploy/orzmc && ./orzmc.sh -d E:/orzmc validate && ./orzmc.sh -d E:/orzmc 
 
 - 发布说明只改 easybot 时，`up` 只 recreate easybot、其余显示 `Running`，属正确行为；
 - `doctor` 的 WARN「容器没有 compose 标签」= daemon 由 `docker run` 创建（ADR-016）的预期项，**不是故障**；
-- 验收项：easybot `/api/v1/live` 版本号 + `/api/v1/ready` 的 `adapters_connected=2`、
-  `mcs/easybot/orzmc` 三域名 200、`dev.{SERVER_NAME}.cn` 回 **404**（Eaglercraft WS 入口，不是故障）、25565 TCP 可连、
-  MCSM 实例容器的 `StartedAt` 未被升级动过。
+- `up` 是幂等的（跑第二遍无改动）；但它会**重写代理侧 `Geyser-Velocity/config.yml`**（`eagler_patch_geyser()`），因此
+  **每次 `up` 之后必查 `advertise-addresses` 是不是被写成域名**：本机 Clash TUN 下容器解析域名得到 `198.18.x.x`，
+  面板重启 velocity 后 Geyser 报 `Built-in signaling could not start … special purpose`，基岩入口全瘪而 Java 照常。
+  改成 `["<LAN_HOST_IP>", "<DoH 查到的公网 IP>:19132"]` 后，经面板 `protected_instance/stop`（轮询 status=0）→ `open` 重启，
+  日志见 `Built-in signaling started on http://0.0.0.0:19132` 才算过（细节在 SKILL.md Pitfalls 的 Clash/TUN 条）。
+- **验收项**：easybot `/api/v1/live` 版本号 + `/api/v1/ready` 的 `adapters_connected=2`、
+  `mcs/easybot/orzmc` 三域名 200、`dev.{SERVER_NAME}.cn` 回 **404**（Eaglercraft WS 入口，不是故障，WebSocket 握手才是 101）、25565 TCP 可连、
+  容器 `StartedAt` 未被升级动过（`Up 3 hours` 说明没重建，属正常）；`status --probe` 里带「经 LAN IP」的 WARN 是本机
+  Mihomo TUN 劫持自身 LAN IP 的环境基线，不是本次部署弄坏的。
 
 ### 回滚基线：`_dl` 里必须真的有包
 

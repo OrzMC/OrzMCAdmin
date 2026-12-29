@@ -250,7 +250,7 @@ RCON 的 `type` 字段：**3 = 登录，2 = 执行命令**（不是 0）。包�
 - **实例存活只信 RCON + 磁盘日志**，且 `scripts/rcon.py` 的参数是 **`<端口> <命令>`（端口在前）**；`rcon.py tps 25575` 会静默不给结果。
 - **起容器 ≠ 可进服**：新后端必须同时写进代理 `velocity.toml` 的 `[servers]` 并配 `/server` 权限；先分清是「实例没跑」还是「代理没登记」。
 - **`advertise-addresses` 守护脚本的目标路径会随入口切换过期**（还指向实例内已删除的 `plugins/Geyser-Spigot/config.yml`）→ 每 15 分钟空转报错。守护必须每次现场判定**在用**配置：代理是面板实例时（本会话后的默认形态，见 §7）在 `InstanceData/<代理实例uuid>/plugins/Geyser-Velocity/config.yml`；`off` 直连才落到实例的 `Geyser-Spigot/config.yml`。路径写死 = 切模式即空转，且日志里的报错（「配置不存在」）看着像权限/挂载问题，实际是拓扑变了。
-- **advertise 一律归一成 `["<局域网IP>", "<公网IP>:<信令端口>"]`**，信令端口 = `webrtc-port>0 ? webrtc-port : port`（`nethernet` 单端口时 `webrtc-port: 0` → 就是 `port`，如 19132）。局域网那条给家中设备、公网那条给外网；只写其中一条会让另一半玩家静默连不上。
+- **advertise 一律归一成 `["<局域网IP>", "<公网IP>:<信令端口>"]`**，信令端口 = `webrtc-port>0 ? webrtc-port : port`（`nethernet` 单端口时 `webrtc-port: 0` → 就是 `port`，如 19132）。**OrzMCDeploy ≥0.8.6 起由生成器自动做**（经 1.1.1.1/8.8.8.8 DoH 解析 `EAGLER_PUBLIC_HOST` 的 A 记录写 IPv4，`up` 输出 `Geyser 广播地址: … → x.x.x.x:19132`），watchdog 的 `nethernet_advertise_sync.py` 段可按同规则幂等复核；低于 0.8.6 才会把域名写回去（fake-ip 宿主上基岩信令直接起不来）。局域网那条给家中设备、公网那条给外网；只写其中一条会让另一半玩家静默连不上。
 - **主机跑 Clash TUN 时不要用域名填 advertise**，哪怕当下 `getent hosts`/`getaddrinfo` 回的是真 IP：fake-ip 按规则表命中，随时可能回潮，而 Geyser **只在信令启动时解析一次**，故障表现（客户端 `no network path ... UDP <port>`）与配错端口几乎一样。写死 IP + 守护脚本跟进才是可维护写法。
 - **改 advertise 不能热生效，且换 IP 必须「空服才动手」**：Velocity 侧没有可用 RCON → 只能 `docker restart <代理容器>`（= 踢所有人）。脚本先数人：**0 人才改写+重启；有人在线只报警不动手**，并对同一批待办去重，否则每 15 分钟刷同一条告警（就是「重复刷同一条告警」的典型成因）。
 - **数人别手写包头部**：MC status 响应是 `[varint 总长][varint 包 id][varint 字符串长][JSON]`，**按单字节读长度必然错位**，症状是「永远拿不到 online 数」而不是报错。照 `scripts/nethernet_advertise_sync.py` 的 `java_players()` 用循环 varint 读取。
