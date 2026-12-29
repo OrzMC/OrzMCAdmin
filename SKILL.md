@@ -1,7 +1,7 @@
 ---
 name: orzmc
 description: "MC 运维唯一入口：三端服务器运维、升级、巡检与基岩支持。"
-version: 2.8.11
+version: 2.8.14
 author: Hermes Agent
 tags: [minecraft, papermc, server, maintenance, upgrade, plugin, exaroton, mcsm, luckperms, testing]
 platforms: [macos, linux, windows]
@@ -113,7 +113,7 @@ required_commands: [java, curl, tar]
 | `references/three-end-config-drift.md` | 配置差异审计（两端模型 + 历史时间线） |
 | `references/version-check-pitfalls.md` | mc_version_check.py 已知坑 |
 | `references/skill-governance.md` | **技能治理决策**：版本纪律 / 真源与编辑纪律 / 测试归属 / 改口径同步面 |
-| `references/skill-publish-flow.md` | 技能发布流（B → 技能仓 → monorepo 子模块） |
+| `references/skill-publish-flow.md` | 技能发布流（B → 技能仓 → monorepo 子模块）+ **OrzMCDeploy 同构发版流**（源码/CHANGELOG → PR → tag/Release → 回填运行树 → 指针 PR） |
 | `references/skill-selfcheck-hygiene.md` | 每日自检怎么判绿 + 写文档硬约束 |
 | `references/easybot-gateway.md` | EasyBot IM 网关运维 |
 | `references/easybot-delivery-verify.md` | 验证 EasyBot 通知发送 |
@@ -166,6 +166,9 @@ required_commands: [java, curl, tar]
 
 | 版本 | 日期 | 变更 |
 |:--|:--|:--|
+| 2.8.14 | 2026-12-29 | **Geyser 广播地址 fake-ip 根治落到 OrzMCDeploy 0.8.6**：生成器 `lib/eagler.sh` 新增 `eagler_resolve_public_ipv4`（经 1.1.1.1/8.8.8.8 DoH JSON 端点、`--noproxy`）+ `eagler_is_public_ipv4`（拒私网/环回/CGNAT/198.18.0.0/15 等特殊网段），`advertise-addresses` 改写字面 `<IPv4>:<端口>`，`up` 打印 `Geyser 广播地址: <域名> → x.x.x.x:19132`；DoH 全失败 warn 回落域名写法。与 watchdog 的 `nethernet_advertise_sync.py` 段结论一致，不再互相覆盖（此前 up 写域名 → 守护写 IP → 每 5m 反复）。同步 `docs/eaglercraft-deploy.md` §9/§10（删掉「compose.site.yaml 给代理容器指 dns」的失效做法，ADR-040 后代理是面板实例改不了容器 DNS）+ `tests/windows_ci.sh` 4 组用例 |
+| 2.8.13 | 2026-12-29 | **`orzmc.sh up` 会重写 Geyser 的 `advertise-addresses` 成域名 → 基岩信令瘫**（SKILL.md Pitfalls Clash/TUN 条 + `references/upgrade-playbook.md` 验收节）：容器内解 `dev.{SERVER_NAME}.cn` 得 Clash fake-ip `198.18.x.x`，Geyser 报 `Built-in signaling could not start … special purpose`，Java 入口照常所以易漏检。规则：每次 `up` 后必查该字段，改成 `["<LAN_HOST_IP>", "<DoH 查到的公网IP>:19132"]` 并经面板 `stop`→`open` 重启 velocity；根治要落在 Clash `fake-ip-filter` 或 deploy 生成器用外部 DoH 解析。并补：`dev.{SERVER_NAME}.cn` 回 404 是网页入口正常现象（WS 握手才 101）、`status --probe` 的「经 LAN IP」WARN 是 TUN 环境基线 |
+| 2.8.12 | 2026-12-29 | **OrzMCDeploy 发版流入档**（`references/skill-publish-flow.md`）：改生成器不改产物（运行树 `E:/deploy/orzmc` 会被下个 Release 原地覆盖，站点生成物改前先 `.bak`）；完整下沉 = 源码+`CHANGELOG`+`docs` 同一笔 → PR → squash → annotated tag 触发 Release → `gh release view/download` + `sha256sum -c` + diff/grep 回读 → 回填运行副本；技能指针与 deploy 指针各走一条 PR，`git add` 点名路径（工作区常带别的脏子模块）；本地 `windows_ci.sh` 在 MSYS 下的既有失败以 CI 为准并如实汇报；并记「别把改动直接 cp 进子模块工作区」的脏树处置 |
 | 2.8.11 | 2026-12-29 | **Caddy DNS-01 `timed out waiting for record to fully propagate` 根因 + 修法**（`references/site-tls.md` 坑 10）：不是因为 token 权限 —— CF zone SOA minimum 1800s，传播检查第一次查在 TXT 可见前拿到 NXDOMAIN 就被负缓存 30 分钟，默认 2 分钟超时里反复命中。`deploy/lib/site.sh` 生成的 tls 块加 `resolvers 1.1.1.1 8.8.8.8` + `propagation_timeout 5m` + `propagation_delay 15s`（`tls` 子指令，不是 `dns` 块选项），已 `site apply` 热重载，4 张证书均 43–89 天正常 |
 | 2.8.10 | 2026-12-28 | **周报流水线三处修补**：① `mc_ping_probe.py` 全文收进 `main()` + `__main__` 守卫（此前被 `import` 时拿 `sys.argv` 当 host 打全网探测，且 Windows `ping` GBK 输出导致 UnicodeDecodeError），`players_online()` 改按 `(ok,rtt,info)` 三元组取值（此前 `st.get` 抛异常 → `--require-idle` 保护形同虚设）；② Geyser-Spigot 改从 GeyserMC 官方 API 的 `spigot` 平台取（Modrinth 的 geyser 版本只挂 Velocity jar），验收 needle 仅在实装时加；③ 周报：Paper 落后与升级段结果交叉核对、配置漂移只算两端都有的文件（单端独有另计）、`⚠️ 有更新可用` 入表入待办、GriefPrevention3D Modrinth slug 改 `griefprevention-3d`、巡检 RCON 端口未发布不再当 🔴 |
 | 2.8.9 | 2026-12-27 | **上游台账落盘**（`references/upstream-tracking.md`）：DeathChest #102（已 ping + 问 collaborator）、LoginSecurity PR #379（fork 3.4.0 已发版）、LimboAPI issue #285 追评 + #286/#287 无评论被关（master 仍用 `this.mask` → 继续 lightfix）、GetMeHome/ToolStats 无需跟进；记了「本机无 Modrinth/Hangar token，项目页待人工建」与季度复查节奏（下次 2027-03-27）|
@@ -572,6 +575,7 @@ post_json(cfg, "api/files/download_from_url", {"url": 官方直链(内容寻址�
 - ⚠️ **对比两端差异时，必须把同一探测也打到「已知可用」的一侧作对照**；两端探测结果一致 → 该维度**不是**根因，立刻换维度。只拿失败端的数据就下结论会把排查带向错误方向（例：把「没配 TLS 证书」当成基岩连不上的根因，实际两端探测行为一致，真因是 `advertise-addresses` 下发了错地址）。定性前先问一句：这个差异在「能用的那端」存在吗？
 - ⚠️ **Geyser 切 `both` 模式：`advertise-addresses` 的端口必须等于 `webrtc-port`**（不是 `port`）。写错会变成「RakNet 老客户端能进、NetherNet 新客户端卡住」的半瘫，且两端日志都不报错 —— 只看日志永远找不到。
 - ⚠️ **服务器主机跑着 Clash/代理（TUN 模式）时，`advertise-addresses` 只能写数字公网 IP**：系统 DNS 被劫持成 `198.18.x` 假 IP（连指定公共 DNS 也一样），`stun-discovery` 探到的是**代理出口地址**（实测返回代理机 IP + 随机源端口）→ 域名写法与留空都会把玩家导到死地址。自检：主机上 `Resolve-DnsName <域名>` 必须回真公网 IP、`curl -s https://ifconfig.me` 必须等于该域名 A 记录；任一不符 → 写 IP。动态 IP 变化交给 `nethernet_advertise_sync.py` 守护。
+  ⚠️ **`orzmc.sh up` 会把该字段按 `EAGLER_PUBLIC_HOST`（域名）重写回去**（`lib/eagler.sh` 的 `eagler_patch_geyser()`，并打印「已修正 Geyser-Velocity/config.yml」）→ **每次 `up` 之后必查一次 `advertise-addresses`**：容器内解析该域名会经 WSL → Windows → Clash TUN 拿到 `198.18.x.x`，面板重启 velocity 后 Geyser 报 `Built-in signaling could not start … Advertised address 198.18.1.50 is special purpose, no player can reach it`（基岩入口瘫，Java 侧照常，极易漏检）。修法：`curl -s -H 'accept: application/dns-json' 'https://1.1.1.1/dns-query?name=<域名>&type=A'` 取真公网 IP → 写成 `["<LAN_IP>", "<公网IP>:19132"]`（端口 = 信令端口）→ 经面板 API `protected_instance/stop` 轮询到 0 再 `open` 重启 velocity（禁 `docker restart`）→ 日志须出现 `Built-in signaling started on http://0.0.0.0:19132`。**已根治（OrzMCDeploy 0.8.6）**：生成器（`lib/eagler.sh`）改为经 1.1.1.1/8.8.8.8 的 DoH 解析 `EAGLER_PUBLIC_HOST` 的 A 记录并写 `<IPv4>:<端口>`（过滤 198.18.0.0/15 等特殊网段；DoH 不通时 warn 并回落域名写法），`up` 打出 `Geyser 广播地址: <域名> → <IP>:19132` → 与 watchdog 的 `nethernet_advertise_sync.py` 段结论一致，不再互相覆盖。升级到 ≥0.8.6 后不必每次 `up` 手改；若仍见 warn 回落，查宿主对 `1.1.1.1:443`/`8.8.8.8:443` 的 HTTPS 是否被挡。
 
 - ⚠️ **Git 不在任何 PATH 里（HKCU 与 HKLM Path 均无 git 目录），但本机确实有 Git**：`C:\Program Files\Git`（现只剩空壳 cmd/ 与 etc/）与 Hermes 自带 `%LOCALAPPDATA%\hermes\git\{cmd,bin}\git.exe` 都在 —— 交互 bash 里 `which git` 命中的 `hermes\git\mingw64\bin\git.EXE` 只是 MSYS 自己的 PATH。服务/SSH 会话按 PATH 找必然 `FileNotFoundError`，脚本里一律用 `resolve_git()` 四级兜底（`shutil.which` → `C:\Program Files\Git\cmd\git.exe` → `%LOCALAPPDATA%\hermes\git\cmd\git.exe` → `…\bin\git.exe`），禁止裸写 `["git", …]`。
 - ⚠️ **`[Environment]::SetEnvironmentVariable('Path', $v, 'User')` 会把 REG_EXPAND_SZ 降级成 REG_SZ**（实测：写后 `GetValueKind` = `String`，`%JAVA_HOME%` 从此不展开，Path 变成死字面量）。要保留变量形式必须 `Set-ItemProperty -Path HKCU:\Environment -Name Path -Value $v -Type ExpandString`，改完回读三样确认：kind = `ExpandString`、原文含 `%JAVA_HOME%\bin`、`ExpandEnvironmentVariables(原文)` = 期望绝对路径。

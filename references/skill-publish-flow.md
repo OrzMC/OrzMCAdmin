@@ -141,6 +141,53 @@ git commit -m "chore: 技能目录改子模块" && git push -u origin HEAD
 - `.agents/skills/README.md`：目录约定与 `hermes skills trust` 用法。
 - `AGENTS.md` 技能小节：真实值禁止入库、改技能走 PR、技能的真源与子模块关系。
 
+## 直接拷进子模块工作区 = 把自己坑住
+
+改技能**只改 B**（本机真源），再走 `orzmc_publish.sh`。手工 `cp` 改动进 `E:/dev/OrzMC/.agents/skills/orzmc` 会得到一棵脏工作区：
+① 真实域名/IP 落进脱敏版目录，泄漏门禁形同虚设；② 子模块脏状态会拦下后续脚本的 `git checkout main`；
+③ 事后还得回滚。已经脏了就 `cd <子模块> && git checkout -- .`（外加删掉手工新增的未跟踪文件）× 回到 B 改 × 重跑脚本。
+
+## OrzMCDeploy 同构发版流（deploy 子模块 → tag/Release → monorepo 指针）
+
+`deploy` 子模块与技能仓同构：`E:/dev/OrzMC/deploy`（独立版本线、独立 tag/Release）→ monorepo `deploy` gitlink。
+运行树 `E:/deploy/orzmc` 只是 Release 的**消费方**，不是真源。**改生成器，不改产物**：`$DATA_ROOT` 下的 `site/Caddyfile`、
+`compose.site.yaml` 是 `orzmc.sh … apply/init` 的生成物，运行树会被下一个 Release 原地覆盖 —— 修复必须落在 deploy 仓库源码
+（如 `lib/site.sh` 里渲染配置的 printf），否则下次 `apply` 或发版就把改动冲掉。生成物改前先 `cp` 出 `.bak-<时间>`。
+
+顺序（一轮完整下沉）：
+
+```bash
+cd /e/dev/OrzMC/deploy
+bash -n lib/<改的>.sh && bash tests/docs_check.sh          # 语法 + 文档一致性
+# 同一笔改三处：源码 + CHANGELOG.md 新增 `## [X.Y.Z] - <日期>` + docs/*.md 里的不变量说明
+git checkout -b fix/<主题> && git add <点名的路径> && git commit -m "…" && git push -u origin HEAD
+gh pr create && gh pr checks <n>                            # 等 lint/validate 全绿
+gh pr merge <n> --squash --delete-branch
+git checkout main && git pull --ff-only
+git tag -a vX.Y.Z -m "<一句话>" && git push origin vX.Y.Z   # tag 触发 CI 打 tarball + .sha256 并建 Release
+```
+
+回读 Release（别信 tag 推送回显）：
+
+```bash
+gh release view vX.Y.Z --json tagName,isDraft,assets        # 要 isDraft:false + orzmc-X.Y.Z.tar.gz(.sha256) 都在
+gh release download vX.Y.Z -R OrzMC/OrzMCDeploy -p 'orzmc-X.Y.Z.tar.gz*' -D <临时目录>
+sha256sum -c orzmc-X.Y.Z.tar.gz.sha256                      # 必须 OK
+tar xzf orzmc-X.Y.Z.tar.gz -C <解包> && diff <解包>/lib/<改的>.sh lib/<改的>.sh   # 忽略 CRLF；再 grep 目标行确认包内是改后版
+cp -a <解包>/. E:/deploy/orzmc/                             # 回填运行副本，之后 orzmc.sh up 拉新包不会回退
+```
+
+- 回填后把本次 tarball + `.sha256` 放进 `E:/deploy/_dl/` 作回滚基线（见 `upgrade-playbook.md`「回滚基线」）。
+- **主仓指针 bump 单独一条 PR**：`git add deploy` → 提交 → push → `gh pr create` → 等 `verify` → `gh pr merge --squash --delete-branch`。
+  技能指针与 deploy 指针各走一条 PR，别混在一起；合并后 `git ls-tree HEAD -- deploy .agents/skills/orzmc` 回读（模式 `160000`，
+  commit = 对应 tag 的 commit）。
+- **一轮里既改技能又改 deploy 时，顺序固定**：先 `orzmc_publish.sh --merge` 发技能 → 再 deploy PR + tag/Release → 最后两条指针 PR。
+  按这个顺序才能在同一次汇报里两边都拿出可回读的锚点（tag 与版本号）。
+- **PR 正文/提交说明只写实测数据**（为什么、改了什么、A/B 数据、sha256 校对结果）；没实测的推测不写进去。
+- **本机 `tests/windows_ci.sh` 在 git-bash/MSYS 下会有与改动无关的既有失败**（如 `DAEMON_PORTS` 展开）→ 以 PR 的 Linux CI 结论为准，
+  汇报里如实写「本地 N 过 M 败（用例 X，与本次 diff 无关），CI 全过」，别打包成「全绿」，也别默默略过。
+- 主仓工作区常带别的脏子模块（`M plugin` / `M tools/LoginSecurity`）—— `git add` 一律点名路径，别 `-A`/`.` 把它们裹进 bump PR。
+
 ## Hermes 侧
 
 - 首次需信任仓库：`cd E:/dev/OrzMC && hermes skills trust`（写进 `config.yaml` 的 `skills.trusted_project_dirs`）。
