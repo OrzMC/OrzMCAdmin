@@ -1,7 +1,7 @@
 ---
 name: orzmc
 description: "MC 运维唯一入口：三端服务器运维、升级、巡检与基岩支持。"
-version: 2.8.2
+version: 2.8.11
 author: Hermes Agent
 tags: [minecraft, papermc, server, maintenance, upgrade, plugin, exaroton, mcsm, luckperms, testing]
 platforms: [macos, linux, windows]
@@ -36,6 +36,7 @@ required_commands: [java, curl, tar]
 | `references/bedrock-raknet.md` | 基岩 RakNet UDP 连不上的分层诊断（脚本在 `scripts/bedrock/`） |
 | `references/eagler-client-access.md` | Eaglercraft 网页客户端接入（无代理层路线） |
 | `references/eaglerxpaper.md` | 网页接入第二形态：EaglerXPaper（Paper 插件） |
+| `references/eagler-build-from-source.md` | Eaglercraft 服务端 / 客户端源码自建（JDK 17 构建、新 MC 版本要不要重编、客户端来源） |
 | `references/instance-ports.md` | 实例端口模型与审计（非默认端口 / 多实例并存） |
 | `references/external-port-exposure.md` | 对外端口暴露面最小化 |
 | `references/public-ingress-clash-tun.md` | 公网入口排障：配都对但连不上（Clash TUN 劫持） |
@@ -85,7 +86,8 @@ required_commands: [java, curl, tar]
 |:--|:--|
 | `references/plugin-build.md` | 插件源码构建与开发（Paper） |
 | `references/plugin-debugging.md` | 插件 Bug 排查 |
-| `references/plugin-fork-upstream-pr.md` | 第三方插件 fork 维护与上游 PR |
+| `references/plugin-fork-upstream-pr.md` | 第三方插件 fork 维护与上游 PR（含 §12 上游不活跃时：催 PR / 要维护权 / fork 自发布的判据） |
+| `references/upstream-tracking.md` | **上游 PR/issue 台账**（2026-12-27 起；季度复查，渠道/token 现状） |
 | `references/plugin-eol-audit.md` | 插件维护状态调研 |
 | `references/plugin-sources.md` | 插件发布渠道清单（Modrinth / Hangar 覆盖） |
 | `references/plugin-inventory.md` | 插件权限 / 指令清单（按插件分组） |
@@ -117,7 +119,7 @@ required_commands: [java, curl, tar]
 | `references/easybot-delivery-verify.md` | 验证 EasyBot 通知发送 |
 | `references/group-message-style.md` | 群消息样式规范 |
 | `references/changelog-archive.md` | 技能变更记录存档（更早版本） |
-| `references/upstream-issue-filing.md` | 把问题整理成上游 issue |
+| `references/upstream-issue-filing.md` | 把问题整理成上游 issue（短 issue 纪律 + **「是上游还是我们用错」五步取证链**） |
 | `references/upstream-issues.md` | 上游问题清单（交上游用） |
 | `references/review-framework.md` | 审核框架与 PR 审查清单 |
 
@@ -164,12 +166,17 @@ required_commands: [java, curl, tar]
 
 | 版本 | 日期 | 变更 |
 |:--|:--|:--|
-| 2.8.2 | 2026-12-25 | **证书哨兵 ARI 噪声假红**：12-23 报「过去 24h ACME/TLS 报错 52 条」全是 `tls.cache.maintenance / updating ARI`（CA 侧瞬时不可用），ARI 只是 best-effort 维护、不影响签发与常规续期（现在日志已恢复 `updated and stored ACME renewal information`）→ `caddy_cert_watch.py` 排除该条（只排除 `logger=tls.cache.maintenance` 且 msg 含 ARI；`acme_client`/续期失败照旧告警），同类报错按 `(logger,msg)` 合并计数。**哨兵过滤 error 必须逐条解析 JSON 看 logger+msg，不能按关键字一刀切** |
-| 2.8.1 | 2026-12-20 | **演练耗时与部署脚本回上游纪律入档**：① `references/deploy-backup-restore-drill.md` 的 md5 核对口径改正（原文写的逐成员 `tar -xzOf` 正是耗时真因）——列目录只跑一次、关键成员**一次** `--verbatim-files-from -T` 全提到临时目录再 md5，**整份归档只做 3 次顺序读**；耗时段重写（还原与删现场才是大头）；② 新增「上了运行树不等于完事」：热修 `E:/deploy/orzmc` 前先备份旧文件，必须回 `OrzMCDeploy` 提 PR + 打 tag；改判据/口径要同步 `docs/usage.md` + `CHANGELOG.md` + 挂演练的 cron prompt；③ `references/skill-publish-flow.md` 的镜像纪律补「必须按白名单递归 `find`，禁逐目录枚举」——新加子目录（`references/archive/`、`scripts/<分组>/`）会被静默漏发。 |
-| 2.8.0 | 2026-12-19 | **技能精简 + MC 知识收编**：① 索引改为 7 区主题分区表（一行一句话）；② 21 篇过时/快照文档 + 退役 lobby-hub 移 `references/archive/`（保留可查）；③ 治理三段（版本纪律 / 技能真源与编辑纪律 / 测试归属）与「改运行态口径同步面」外迁 `references/skill-governance.md`；④ 删 `scripts/cmp3/` 74 个未被引用的一次性探测脚本；⑤ 并入独立技能 `mcsm-instance-ops` / `velocity-plugin-dev` / `bedrock-raknet-diagnosis` / `orzmc-deploy-patterns`（14 篇文档 + 13 个脚本，原技能归档）；⑥ 清 11 处悬空引用与 `references/mineflayer-bot.md 对应的机器人开发实践（已收编，见同文件）` 失效引用；行尾统一 LF。 |
+| 2.8.11 | 2026-12-29 | **Caddy DNS-01 `timed out waiting for record to fully propagate` 根因 + 修法**（`references/site-tls.md` 坑 10）：不是因为 token 权限 —— CF zone SOA minimum 1800s，传播检查第一次查在 TXT 可见前拿到 NXDOMAIN 就被负缓存 30 分钟，默认 2 分钟超时里反复命中。`deploy/lib/site.sh` 生成的 tls 块加 `resolvers 1.1.1.1 8.8.8.8` + `propagation_timeout 5m` + `propagation_delay 15s`（`tls` 子指令，不是 `dns` 块选项），已 `site apply` 热重载，4 张证书均 43–89 天正常 |
+| 2.8.10 | 2026-12-28 | **周报流水线三处修补**：① `mc_ping_probe.py` 全文收进 `main()` + `__main__` 守卫（此前被 `import` 时拿 `sys.argv` 当 host 打全网探测，且 Windows `ping` GBK 输出导致 UnicodeDecodeError），`players_online()` 改按 `(ok,rtt,info)` 三元组取值（此前 `st.get` 抛异常 → `--require-idle` 保护形同虚设）；② Geyser-Spigot 改从 GeyserMC 官方 API 的 `spigot` 平台取（Modrinth 的 geyser 版本只挂 Velocity jar），验收 needle 仅在实装时加；③ 周报：Paper 落后与升级段结果交叉核对、配置漂移只算两端都有的文件（单端独有另计）、`⚠️ 有更新可用` 入表入待办、GriefPrevention3D Modrinth slug 改 `griefprevention-3d`、巡检 RCON 端口未发布不再当 🔴 |
+| 2.8.9 | 2026-12-27 | **上游台账落盘**（`references/upstream-tracking.md`）：DeathChest #102（已 ping + 问 collaborator）、LoginSecurity PR #379（fork 3.4.0 已发版）、LimboAPI issue #285 追评 + #286/#287 无评论被关（master 仍用 `this.mask` → 继续 lightfix）、GetMeHome/ToolStats 无需跟进；记了「本机无 Modrinth/Hangar token，项目页待人工建」与季度复查节奏（下次 2027-03-27）|
+| 2.8.7 | 2026-12-27 | **「-fix 后缀 ≠ 本地修补」口径纠正**：`toolstats-2.0.8-fix` 与 Modrinth 官方资产 sha256 逐字节一致 → 是上游作者自己发的 hotfix（删 3 条遗留 `logger.info`），不是本地修补，也不是我们改的；判定法（sha256 对官方资产 → 解包 diff + `javap` 比常量 → releases+commits 判上游是否已收尾）入 `references/plugin-fork-upstream-pr.md` §9.0，归类表在 `references/plugin-sources.md` 已改；同时 `mc_version_check.py` 补登 `ToolStats`/`Chunky`/`DecentHolograms`(slug `decentholograms` 无连字符)/`PlaceholderAPI`→modrinth、`RealTime`→local，消除它们长期落在「未识别 jar」告警里的假盲区；`version-check-pitfalls.md` 同步纠正 |
+| 2.8.6 | 2026-12-27 | **Eaglercraft 服务端 / 客户端自建入档**（`references/eagler-build-from-source.md`）：① 上游 `lax1dude/eaglerxserver` 自建实测 —— **必须用 JDK 17 启 Gradle**（默认 java 25 → `Unsupported class file major version 69`，Gradle 8.5 读不了），`JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-windows.2` + `./gradlew core:shadowJar --no-daemon` 2~3 分钟出 `core/build/libs/EaglerXServer.jar`，单 jar 含 plugin.yml/bungee.yml/velocity-plugin.json 三平台；② **MC 出新版本不需要重编该 jar** —— 它跟 Eaglercraft 协议不跟 MC 版本（`max_minecraft_protocol_v5=-1`，26.3 客户端 protocol 777 由 1.1.1 承载），新版靠后端 Paper + ViaVersion；③ 客户端来源与自建：1.8 workspace `src/game/java` 1463 文件、gradle 任务 `makeMainOfflineDownload` / `makeMainWasmClientBundle`；追新 MC 版本 = 重做平台移植，社区 26.x 仓未验证、1.12.2 workspace 与 mil1dude/source-code 已 DMCA(451)；④ `references/plugin-sources.md` 新增「非市场官方版三分类判据」（自研 / tools fork 自构建 / 本地修补 fix·lightfix）+ 盘点盲区（脚本不扫 Velocity 实例；未登记的 jar 落「未识别」告警，后已补登，见 2.8.7） |
+| 2.8.5 | 2026-12-26 | **LimboAPI 自编译与灰度三条硬规则**（`references/velocity-plugin-dev.md` §4/§4.1/§5）：① **协议门槛由 base 决定** —— `LimboAPI.java` 的 `SUPPORTED_MAXIMUM_PROTOCOL_VERSION_NUMBER` 是硬编码常量，启动时与代理协议上限比对，不满足就 `Please update Velocity` 并自调 `shutdown()` → 代理掉线、依赖 `limboapi` 的插件全报 not found（`autoRestart=true` 时崩溃循环）；含 26.4 支持的提交把它抬到 778，只能在 Velocity 4.4.x 上跑 → 编前先 grep 该常量并对照在用 Velocity；往旧代理回滚/灰度的 base 只能是正式 tag `1.2.0`，灰度 dev-build 的前提是先把代理升到匹配版本。② **Windows datagen 挂起根因 = gradle 没消费子进程 stdout**（`commandLine.execute([], parent).waitFor()`，4KB 管道写满即阻塞，`jstack` 见线程停在 `ProcessImpl.waitFor`）→ 改 `p.consumeProcessOutput(); p.waitFor();`；`plugin/build/` 缓存跳分支共享，逆着 base 重编前清 `generated/minecraft/mapping` 与 `resources/main/mapping`。③ **覆盖 jar 前必须先用 `cp` 拷出独立 `.bak-*`** —— 运行中 JVM 不让 rename（`WinError 32`）却能 `open(wb)` 覆盖，就地覆盖会把唯一可用包销毁，新包起不来只能重编 |
+| 2.8.4 | 2026-12-26 | **LimboAPI 本地补丁重放到上游 dev-build 的重编流程入档**（`references/velocity-plugin-dev.md` §4.1）：`git checkout -b devbuild-<sha>-light <sha>` + cherry-pick 光照补丁（gson 补丁上游已吸收，**重放时丢掉**）；`:plugin:build -x test` 要**后台跑**——它按 20+ 个 MC 版本逐个下载 server.jar 做 datagen，十几分钟起步，**前台超时不会杀子进程**，残留构建与新构建同时 datagen 同一版本会让 datagen JVM 在打出 `All providers took … ms` 后挂死、`plugin/build/libs/` 恒空 → 重跑前先查 `java.exe` 命令行里的 `minecraft\<ver>\server.jar` 并逐个 `taskkill /F /PID`；进度看 `plugin/build/minecraft/<ver>/generated/{reports/blocks.json,data/minecraft/tags}` 是否齐，不看回显 |
+| 2.8.3 | 2026-12-26 | **LimboAPI 上游跟踪与本地补丁账本入档**（`references/velocity-plugin-dev.md` §4）：本机 lightfix jar 来自 `E:/dev/LimboAPI` 本地 fork，两条补丁记账（chunk light mask 按 light section 索引对齐；保留 Gson `LinkedTreeMap`）；判定“上游已修”固定三连 —— releases → `commits?since=` → `commits?path=<源文件>` 并把 master 源码取回逐段对读，**不拿 release note / PR 状态当证据（自己关掉的 PR ≠ 已修，issue 没提但源码改了也算已修）**；升级取舍：已吸收的补丁丢掉、未吸收的重放到新 base 重编 |
 
 
-> 📜 更早变更（2.3.2 – 2.7.21）→ `references/changelog-archive.md`。本体只留最近 3 条（SKILL.md 撞过 100K 字符硬限）；新增条目把表尾移入 archive。
+> 📜 更早变更（2.3.2 – 2.8.3）→ `references/changelog-archive.md`。本体只留最近 3 条（SKILL.md 撞过 100K 字符硬限）；新增条目把表尾移入 archive。
 
 
 ## 巡检体系（六部分）
@@ -541,6 +548,7 @@ post_json(cfg, "api/files/download_from_url", {"url": 官方直链(内容寻址�
 - ⚠️ **手写 RCON 客户端必须循环解析「所有完整包」，不能只取首包**：一次 `recv` 里常同时带回 auth 应答 + 命令应答，只读一包会拿到上一个响应；同时返回体长度要读满（截到 80 字会把 `tps` 这类长行截残 → 字段解析恒失败，误判成「服务器没响应」）。有 `scripts/rcon.py` 就别手搓。同理：`docker ps --format '{{.Ports}}'` 会把 `0.0.0.0:` 与 `[::]:` 各报一遍，展示/比对前先去重。**`docker ps --format` 的输出每行带 `\r`**：`docker ps --format '{{.Names}}' | while read c; do docker inspect "$c" …; done` 里 `"$c"` 是 `orzmc-caddy\r` → inspect 报 not found → 循环**静默返回空**，看起来像「没有容器引用该路径/该端口」（假阴性）；要拼命令先 `tr -d '\r'`，要批量取 label 就用单命令 `docker ps -a --format '{{.Names}}{{"\t"}}{{.Label "com.docker.compose.project.config_files"}}'`。
 - ⚠️ **核心版本串只写在 `logs/latest.log` 头部**（`Loading Paper 26.3-246@...`）——服务跑久后日志尾部 grep 不到它，别因此判「版本读不出来」；读前 n 行再剥 ANSI。
 - ⚠️ **版本比对端点会漂移，别用记忆里的 URL**：`api.papermc.io/v2` 已 sunset（返回非 JSON / exit 23）→ 用 `https://fill.papermc.io/v3/projects/{paper,folia,velocity}/versions/<ver>/builds` 并带 `User-Agent`；Geyser 不发 GitHub release（`api.github.com/repos/GeyserMC/Geyser/releases/latest` 恒 404）→ 走 `https://api.modrinth.com/v2/project/geyser/version?loaders=["velocity"]`。单源失败只在报告里标「查询失败」，不能让整份巡检挂掉。
+- ⚠️ **哨兵/探针过滤日志 error 必须逐条解析 JSON 看 `logger`+`msg`，不能按关键字一刀切**：按 `'"logger":"tls' in l` / `'acme' in l` 这类字符串匹配，会把 Caddy 的 `tls.cache.maintenance` 尽力刷新 ARI 的报错算进告警，天天假红；反过来粗暴 `grep -v` 又容易把真续期失败一起静默。做法：`json.loads` 每行，写一个 `benign_xxx_error(rec)` 白名单函数（限定 `logger` 精确值 + `msg` 关键词），真故障（`http.acme_client` challenge failed、续期失败）保留；同 `(logger,msg)` 的重复条目合并计数，别刷 52 条同句。改完用 4 类人造日志行做断言自测（噪声排除 / 真故障保留），再手跑一次空输出。**日志里出现真实续期失败（`could not get certificate from issuer` / `waiting for solver … to be ready`）时，先看 `references/site-tls.md` 坑 10**：大概率是 DNS-01 传播撞上 DNS 负缓存，不要先去查 token 权限或 CA 配额。
 - ⚠️ **探针/巡检脚本的输出纪律（老板定）**：全绿**静默**（空输出），故障靠状态文件去重（同一故障集合只在新增/变化或复述窗口到点时才说话，默认 6 小时），恢复发一条 ✅；**一律只报警、不自动重启容器/实例**——入口故障由老板人工拍板。写这类脚本时把 `REALERT_SECONDS` 和 `STATE` 文件路径做成常量，别在告警分支里塞重启命令。
 
 - ⚠️ **no_agent 告警脚本：检出故障 ≠ 任务失败，退出码必须 0**：`orzmc_entry_probe.py` 最初在发现故障时 `return 1`，cron 把它记成 `last_status=error / Script exited with code 1` 并累加 `failure_streak`（实测连累到 4），真出故障时反而看不出「任务本身坏了」。正确做法：业务故障只走 stdout 告警 + 退出码 0；只有脚本自身异常才 `return 2`（`guarded_main()` 包一层 traceback）。

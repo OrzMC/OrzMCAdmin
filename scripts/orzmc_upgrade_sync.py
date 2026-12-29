@@ -207,8 +207,10 @@ def players_online():
     """经代理 ping 当前在线人数；探测失败返回 None（视为未知，不阻断）"""
     try:
         import mc_ping_probe as M
-        st = M.mc_status("127.0.0.1", 25565, timeout=6)
-        d = st.get("players") or {}
+        ok, _rtt, info = M.mc_status("127.0.0.1", 25565, timeout=6)   # 返回 (ok, rtt, info) 三元组
+        if not ok or not isinstance(info, dict):
+            return None
+        d = info.get("players") or {}
         return int(d.get("online", 0))
     except Exception:                                          # noqa: BLE001
         return None
@@ -249,6 +251,24 @@ def geyser_latest():
         if f["filename"] in ("Geyser-Spigot.jar", "Geyser-Velocity.jar"):
             out["urls"][f["filename"]] = {"url": f["url"], "sha1": (f.get("hashes") or {}).get("sha1"),
                                           "size": f.get("size")}
+    # Modrinth 的 geyser 版本常常只挂 Geyser-Velocity.jar（Spigot 文件没上传），
+    # Geyser-Spigot.jar 只能从 GeyserMC 官方 API 的 spigot 平台下载。
+    if "Geyser-Spigot.jar" not in out["urls"]:
+        try:
+            g = fetch_json("https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest")
+            sp = ((g.get("downloads") or {}).get("spigot") or {})
+            if sp.get("name") == "Geyser-Spigot.jar":
+                gbuild = re.sub(r"\D", "", out["version"].split("b")[-1])
+                if str(g.get("build")) != gbuild:
+                    say("ℹ️", "Geyser 官方 API 最新 build %s 与 Modrinth %s 不一致，跳过 Spigot"
+                        % (g.get("build"), out["version"]))
+                else:
+                    out["urls"]["Geyser-Spigot.jar"] = {
+                        "url": "https://download.geysermc.org/v2/projects/geyser/versions/%s/builds/%s/downloads/spigot"
+                               % (g.get("version"), g.get("build")),
+                        "sha256": sp.get("sha256")}
+        except Exception as e:                                 # noqa: BLE001
+            say("⚠️", "Geyser 官方 API 取 Geyser-Spigot 失败：%s" % e)
     return out
 
 
@@ -294,7 +314,7 @@ def build_package(date_str, paper_t, folia_t, geyser_t, paper_cur, folia_cur, ve
         u = urls["Geyser-Spigot.jar"]
         ver = re.sub(r"\D", "", geyser_t.get("version", "").split("b")[-1]) or "new"
         dest = os.path.join(base, "plugins/paper", "Geyser-Spigot-%s.jar" % ver)
-        ok, msg = download(u["url"], dest, want_sha1=u.get("sha1"))
+        ok, msg = download(u["url"], dest, want_sha256=u.get("sha256"), want_sha1=u.get("sha1"))
         say("✅" if ok else "❌", "Geyser-Spigot %s：%s" % (geyser_t.get("version"), msg))
         if ok:
             got["geyser_spigot"] = dest
@@ -581,14 +601,14 @@ def main():
 
     dm, _ = panel()
     ok_all = True
-    if do_paper or (do_geyser and not args.dry_run):
+    if do_paper or ((do_geyser and got.get("geyser_spigot")) and not args.dry_run):
         deploy(paper_dir, got.get("paper"), got.get("geyser_spigot"), "paper", dm, PAPER_UUID, dry=args.dry_run)
         if not args.dry_run:
             restart_instance(dm, PAPER_UUID, "paper", dry=False, inst_dir=paper_dir)
             needles = ["Done ("]
             if do_paper:
                 needles.append("Paper version %s-%s" % (paper_t["version"], paper_t["build"]))
-            if do_geyser:
+            if do_geyser and got.get("geyser_spigot"):
                 needles.append("Geyser-Spigot v%s" % str(geyser_t.get("version", "")).split("-")[0])
             ok_all &= verify_instance("paper", paper_dir, needles, 200)
     if do_folia:
@@ -598,7 +618,7 @@ def main():
             folia_needles = ["Done ("]
             if do_folia:
                 folia_needles.append("Folia version %s-%s" % (folia_t["version"], folia_t["build"]))
-            if do_geyser:
+            if do_geyser and got.get("geyser_spigot"):
                 folia_needles.append("Geyser-Spigot v%s" % str(geyser_t.get("version", "")).split("-")[0])
             ok_all &= verify_instance("folia", folia_dir, folia_needles, 200)
     if do_geyser and got.get("geyser_velocity"):

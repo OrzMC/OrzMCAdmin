@@ -72,6 +72,10 @@ PREFIX_NAME = {
     "GriefPrevention3D-": "GriefPrevention3D", "GriefPrevention-": "GriefPrevention",
     "SkinsRestorer-": "SkinsRestorer", "deathchest-": "DeathChest",
     "BackOnDeath-": "BackOnDeath", "Vault-": "Vault",
+    # 2026-12-27 补：一直落「未识别 jar」告警的四只（toolstats 的 -fix 是上游官方 hotfix 版本号，不是本地修补）
+    "toolstats-": "ToolStats", "Chunky-Paper-": "Chunky", "Chunky-": "Chunky",
+    "DecentHolograms-": "DecentHolograms", "PlaceholderAPI-": "PlaceholderAPI",
+    "RealTime-": "RealTime",
 }
 
 def resolve_name(fname):
@@ -117,6 +121,10 @@ CHANNEL = {
     "AxGraves": "modrinth", "EssentialsC": "modrinth", "ExecutableEvents": "modrinth",
     "SCore": "modrinth", "GriefPrevention3D": "modrinth", "SimpleLogin": "modrinth",
     "VaultUnlocked": "modrinth",
+    # 2026-12-27 补：原先缺登记 → 「未识别 jar」且不进任何计数
+    "ToolStats": "modrinth", "Chunky": "modrinth",
+    "DecentHolograms": "modrinth", "PlaceholderAPI": "modrinth",
+    "RealTime": "local",
 }
 
 def get(url, timeout=15):
@@ -260,6 +268,11 @@ latest["CustomWorldHeight"] = safe(lambda: modrinth_latest("customworldheight"))
 latest["SkinsRestorer"] = safe(lambda: modrinth_latest("skinsrestorer", loaders=["paper", "spigot", "bukkit"]))
 latest["F3F4Perms"] = safe(lambda: modrinth_latest("f3f4perms"))
 latest["packetevents"] = safe(lambda: modrinth_latest("packetevents", loaders=["paper", "spigot", "bukkit", "folia"]))
+# 2026-12-27 补：此前这四只在「未识别 jar」告警里（toolstats 官方用 -fix 后缀发 hotfix，modrinth_latest 出的就是 2.0.8-fix）
+latest["ToolStats"] = safe(lambda: modrinth_latest("toolstats"))
+latest["Chunky"] = safe(lambda: modrinth_latest("chunky", loaders=["paper", "bukkit", "folia"]))
+latest["DecentHolograms"] = safe(lambda: modrinth_latest("decentholograms", loaders=["paper", "bukkit", "folia"]))
+latest["PlaceholderAPI"] = safe(lambda: modrinth_latest("placeholderapi", loaders=["paper", "bukkit"]))
 latest["LuckPerms"] = safe(lambda: json.loads(get("https://metadata.luckperms.net/data/all"))["version"])
 latest["Geyser-Spigot"] = safe(lambda: (lambda d: f"{d['version']} (build {d['build']})")(
     json.loads(get("https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest"))))
@@ -276,7 +289,8 @@ latest["AxGraves"] = safe(lambda: modrinth_latest("axgraves", loaders=["bukkit",
 latest["EssentialsC"] = safe(lambda: modrinth_latest("essentialsc", loaders=["bukkit", "paper", "folia"]))
 latest["ExecutableEvents"] = safe(lambda: modrinth_latest("executableevents", loaders=["bukkit", "paper", "folia"]))
 latest["SCore"] = safe(lambda: modrinth_latest("score", loaders=["bukkit", "paper", "folia"]))
-latest["GriefPrevention3D"] = safe(lambda: modrinth_latest("griefprevention-3d-subdivisions", loaders=["bukkit", "paper", "folia"]))
+# Modrinth slug = griefprevention-3d（旧 slug griefprevention-3d-subdivisions 已 404 → 巡检曾报「❓ 查不到渠道」）
+latest["GriefPrevention3D"] = safe(lambda: modrinth_latest("griefprevention-3d", loaders=["bukkit", "paper", "folia"]))
 latest["SimpleLogin"] = safe(lambda: modrinth_latest("simple-login", loaders=["folia"]))
 latest["VaultUnlocked"] = safe(lambda: modrinth_latest("vaultunlocked", loaders=["bukkit", "paper", "folia"]))
 

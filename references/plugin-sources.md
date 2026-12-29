@@ -23,6 +23,24 @@ ViaVersion / ViaBackwards / ViaRewind / Geyser / WorldEdit / DeathChest / EzShop
 | **BackOnDeath** | SpigotMC / 个人站 jsapphire.tk | 无官方 GitHub 仓库，版本 0.4 已稳定 |
 | **Vault** | Bukkit dev.bukkit.org | 经典老插件，只有 Bukkit 官方 |
 
+## 「不是插件市场官方版」的盘点（回答「哪些插件不是市场官方版」用）
+
+判据分三类，逐个实例实读 `InstanceData/<uuid>/plugins/*.jar`（**Velocity 实例也要数**，别只数两台后端）：
+
+| 类别 | 判据 | 当前成员（以实例目录实读为准） |
+|:--|:--|:--|
+| **自研** | 市场上没有，或市场上有但发布者就是我们 | `OrzMCLobby`（源码 `OrzMC/tools/OrzMCLobby`，部署 jar 与本地 build sha256 一致）、`RealTime`、`OrzMC`（Hangar 有同版本 beta，发布者是自己） |
+| **本地 fork 自构建** | 源码在 `OrzMC/tools/`，jar 自己编 | `LoginSecurity-3.3.2-SNAPSHOT`、`deathchest.jar`、`GetMeHome-3.0.2-dev` |
+| **本地修补的上游 jar** | 文件名带 `-fix` / `-lightfix` **且**上游同名版 sha256 与部署 jar 不一致 | `limboapi-1.2.0-lightfix`（Velocity） |
+
+⚠️ **`-fix` 后缀不能当「本地修补」的证据**：`toolstats-2.0.8-fix` 的 `-fix` 是上游作者自己在 Modrinth 发的 hotfix 版本号（删 3 条遗留 `logger.info` 刷屏），部署 jar 与官方 `2.0.8-fix` 资产 **sha256 逐字节一致** → 属「官方版」，不是本地修补。归类的固定第一步 = 部署 jar `sha256sum` 对上游同版本资产；一致即官方发布（改 `CHANNEL` 登记为 modrinth），不一致才谈本地修改，并按「解包 diff + `javap -c` 比字符串常量」写清改了哪几处。
+
+另有一类**渠道不是市场、但仍是官方发布**（回答时单独一档，别混进上面三类）：Geyser（`download.geysermc.org` 构建号）、Vault（Bukkit dev）、BackOnDeath（Spigot 原站）、EssentialsX / GrimAC（GitHub Release）、LuckPerms（`download.luckperms.net`）、EaglerXServer（GitHub Release，与官方资产同尺寸即未改）。
+
+⚠️ **两个盘点盲区**（`mc_version_check.py` 本身查不全，别把它的表当权威清单）：
+1. 它**只扫 paper/folia 变量实例，不扫 Velocity 实例** → `OrzMCLobby`、`limboapi-lightfix`、`EaglerXServer`、`Geyser-Velocity` 永远不出现在版本表里；
+2. 任何未登记 `PREFIX_NAME`/`CHANNEL`/`latest` 的 jar 会落进末尾「⚠️ 未识别 jar」告警，与真正未知的第三方 jar 混在一起（`RealTime`→`local`、`toolstats`/`Chunky`/`DecentHolograms`/`PlaceholderAPI`→Modrinth 已补，细节 → `version-check-pitfalls.md`）；Modrinth slug 是 `decentholograms`（无连字符）。
+
 ## 官方渠道版本查询端点（2026-08-06 实测，平台滞后官方！）
 
 > ⚠️ **Hangar/Modrinth 平台更新滞后官方**（LuckPerms 平台显示 5.5.53-bukkit，官方已 5.5.71，差 18 版）。用户要求：**Essentials / Geyser / LuckPerms 优先从官网查版本**。

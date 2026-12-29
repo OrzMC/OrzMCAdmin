@@ -5,10 +5,14 @@
       MC 握手 JSONDecodeError = 服务器离线或代理转发异常；真实连通性以实际数据流为准
       （如 MCSM API 下载成功）。真实 IP 用公共 DNS: dig +short <host> @223.5.5.5
 """
-import socket, struct, json, time, subprocess, sys
+import socket, struct, json, time, subprocess, sys, os
 
-HOST = sys.argv[1] if len(sys.argv) > 1 else "{SERVER_HOST}"
-PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 25565
+# 注意：本模块会被其它脚本 import（如 orzmc_upgrade_sync.players_online），
+# 所以不能在模块级读 sys.argv / 跑探测，否则 import 时会把调用方的参数当 host 打一遍全网探测。
+DEFAULT_HOST = "{SERVER_HOST}"
+DEFAULT_PORT = 25565
+HOST = DEFAULT_HOST
+PORT = DEFAULT_PORT
 
 def flatten_text(node, out=None):
     """把 chat component 递归拍平成纯文本（'text' 在父节点、内容在 'extra' 里）。"""
@@ -101,30 +105,45 @@ def mc_status(host, port, timeout=6):
 
 def icmp_ping(host, count=4):
     try:
-        r = subprocess.run(["ping", "-c", str(count), "-t", "6", host], capture_output=True, text=True, timeout=20)
-        out = r.stdout + r.stderr
+        # Windows ping 输出是 GBK（如「平均 = 12ms」），text=True 默认 utf-8 会 UnicodeDecodeError；
+        # 必须显式 encoding + errors="replace"。参数也要按平台分（-c 是 Linux，-n 才是 Windows）。
+        if os.name == "nt":
+            cmd = ["ping", "-n", str(count), "-w", "6000", host]
+        else:
+            cmd = ["ping", "-c", str(count), "-W", "6", host]
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+        out = (r.stdout or "") + (r.stderr or "")
         for line in out.splitlines():
-            if "round-trip" in line or "min/avg/max" in line or "统计" in line:
+            if ("round-trip" in line or "min/avg/max" in line or "统计" in line
+                    or "平均" in line or "Average" in line):
                 return line.strip()
         return out.strip().splitlines()[-1] if out.strip() else "(无输出)"
     except Exception as e:
         return f"ping 失败: {e}"
 
-print(f"=== 探测 {HOST}:{PORT} ===")
-print(f"[1] DNS: {dns_lookup(HOST)}")
-print(f"[2] ICMP: {icmp_ping(HOST)}")
-print("[3] TCP x3:")
-for i in range(3):
-    ok, rtt = tcp_connect(HOST, PORT)
-    print(f"    {i+1}: {'✅ ' + f'{rtt:.1f}ms' if ok else '❌ ' + rtt}")
-print("[4] MC 握手:")
-ok, rtt, info = mc_status(HOST, PORT)
-if ok:
-    print(f"    ✅ 在线 {rtt:.1f}ms")
-    v, p = info.get("version", {}), info.get("players", {})
-    print(f"    版本 {v.get('name')} | 玩家 {p.get('online')}/{p.get('max')}")
-    desc = info.get("description", {})
-    motd = flatten_text(desc).replace("\n", " ⏎ ")
-    print(f"    MOTD: {motd[:80] if motd else '(空)'}")
-else:
-    print(f"    ❌ {rtt}  (JSONDecodeError ≈ 服务器离线/代理转发异常)")
+
+def main():
+    host = sys.argv[1] if len(sys.argv) > 1 else HOST
+    port = int(sys.argv[2]) if len(sys.argv) > 2 else PORT
+    print(f"=== 探测 {host}:{port} ===")
+    print(f"[1] DNS: {dns_lookup(host)}")
+    print(f"[2] ICMP: {icmp_ping(host)}")
+    print("[3] TCP x3:")
+    for i in range(3):
+        ok, rtt = tcp_connect(host, port)
+        print(f"    {i+1}: {'✅ ' + f'{rtt:.1f}ms' if ok else '❌ ' + rtt}")
+    print("[4] MC 握手:")
+    ok, rtt, info = mc_status(host, port)
+    if ok:
+        print(f"    ✅ 在线 {rtt:.1f}ms")
+        v, p = info.get("version", {}), info.get("players", {})
+        print(f"    版本 {v.get('name')} | 玩家 {p.get('online')}/{p.get('max')}")
+        desc = info.get("description", {})
+        motd = flatten_text(desc).replace("\n", " ⏎ ")
+        print(f"    MOTD: {motd[:80] if motd else '(空)'}")
+    else:
+        print(f"    ❌ {rtt}  (JSONDecodeError ≈ 服务器离线/代理转发异常)")
+
+
+if __name__ == "__main__":
+    main()

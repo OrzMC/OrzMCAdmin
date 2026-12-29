@@ -61,7 +61,10 @@ SITE_ROUTES="mcs.{SERVER_NAME}.cn=mcsmanager-web:23333|encode,ws;
 7. **`site init` 要区分「已一致」与「不一致」**：声明已存在就静默「保持不变」＝把「改了 Caddyfile 没改声明」这类漂移永久藏起来。三条分支：无声明→写入反推；与反推一致→报一致；不一致→**打印声明与反推两行原文并拒绝改**，提示 `--force` 才以落盘为准覆盖。
 8. **dispatcher 里 `shift` 之后子命令的选项在 `$1`**：`local cmd="$1"; shift; case $cmd in init) site_cmd_init "${2:-}"` 永远拿到空值（`$2` 已是原 `$3`），表现是 `--force` 静默无效——症状与「分支没写」一模一样，别去怀疑 set_env_value。
 9. **`wscheck` 探测失败的分级**：`000`（curl 无响应）＝TLS/反代通但上游把升级请求直接断开，判 WARN 并写明原因；`502/503` ＝上游根本没起，判 FAIL；`101` 才是 OK。把 `000` 判 FAIL 会在一切都正常时报红，久而久之探测结果就没人看了。
-
+10. **DNS-01 报 `timed out waiting for record to fully propagate` 先查负缓存，不是 token 权限**：cloudflare 的 zone SOA minimum = 1800s —— API 建好 `_acme-challenge` TXT 后，若某个解析器在记录可见前先查了一次（Caddy 自己的传播检查就是这么干的），它会把 NXDOMAIN 按 SOA minimum 负缓存半小时，之后 2 分钟默认超时里反复命中同一个负答案。实测（2026-12-29）：TXT 建好后 1.1.1.1 约 2s 可见，但容器解析器（Docker 127.0.0.11 → WSL 10.255.255.254 → 路由器）3 分钟仍回 NXDOMAIN；复现用 `docker exec orzmc-caddy nslookup -type=TXT _acme-challenge.<域>`。修法（已写进 `deploy/lib/site.sh` 生成的 tls 块）：`resolvers 1.1.1.1 8.8.8.8` + `propagation_timeout 5m` + `propagation_delay 15s`；**这三个是 `tls` 块子指令，不是 `dns` 块的选项**。定位顺序：先 `GET /zones?name=<域>` 确认 token 可用（zone 级 token 调 `/user/tokens/verify` 返 401 属正常），再用 CF API 手建 TXT 掐表测各解析器可见时间 —— 别先怀疑 token 权限。
+    - **改 tls 参数只能改生成器，不能手改 `$DATA_ROOT/site/Caddyfile`**：该文件是 `site apply` 每次重新渲染的产物，手改立刻丢。真源在部署仓 `deploy/lib/site.sh` 的 Caddyfile 模板 → `cp` 到部署区 `lib/site.sh` → `bash -n lib/site.sh` → `./orzmc.sh -d "E:/orzmc" site apply`（`-d` 必须写 `E:/orzmc` 这种形式，写 `/e/orzmc` 会报 `env 内 DATA_ROOT 与生效值不一致`）。
+    - **验证生效看运行配置而非文件**：`docker exec orzmc-caddy` 读 `/config/caddy/autosave.json` 里该站 `tls` 块是否含新参数（= 热重载已吃进），再用 `curl -sk -o /dev/null -w '%{http_code}' --resolve <域>:443:127.0.0.1 https://<域>/` 确认站点仍 200（`dev.` 域 404 是正常基线），最后手跑 `caddy_cert_watch.py` 确认空输出。
+    - Caddy 没有「立即续期」的可靠手段，**别为了验证去 `docker run` 另起 staging 容器或删证书目录**（删证书 = 入口中断风险 + 审批常被拦）；实测数据 + 配置层核验即可作为交付证据，汇报时明说「真实续期待下次窗口验证」。
 ## `status --probe`：按真实协议验收（`lib/probe.sh`）
 
 `docker ps` 全 Up + 面板 200 不等于「能玩」。`status --probe` 按真实协议逐项探，分区输出：

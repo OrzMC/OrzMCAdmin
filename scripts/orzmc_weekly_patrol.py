@@ -160,6 +160,12 @@ def sec_backend() -> tuple[str, list[str]]:
         ok, body = probe.rcon(port, probe.rcon_password(uuid), "list")
         ok2, tps = probe.rcon(port, probe.rcon_password(uuid), "tps")
         if not ok:
+            # 2026-11-19 起测试服不再向宿主发布 RCON 端口：容器 running 但 127.0.0.1:<port> 被拒连是预期。
+            # 端口被拒连 → 记 🟢（以容器状态为准）；其他错误（鉴权失败/超时）才是真的 🔴。
+            if any(x in (body or "") for x in ("10061", "积极拒绝", "Connection refused",
+                                               "ECONNREFUSED", "ConnectionRefusedError")):
+                lines.append(f"- {label}：🟢 运行中｜ℹ️ enable-rcon=true 但 RCON 端口未发布（以容器状态为准）")
+                continue
             lines.append(f"- {label}：🔴 RCON 不通（{body}）")
             todos.append(f"{label} RCON 不通（实例可能没起）")
             continue

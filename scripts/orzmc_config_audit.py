@@ -267,7 +267,7 @@ def build_report(base, cmp_snap, inst, mode, exa_fail, started):
     add("")
     add("| 文件 | 状态 | 差异要点 |")
     add("|:--|:--|:--|")
-    core_diff = 0
+    core_diff = core_missing = 0
     for name in core_names:
         bl = base.get(name)
         if bl is None:
@@ -275,8 +275,8 @@ def build_report(base, cmp_snap, inst, mode, exa_fail, started):
             continue
         cl = cmp_snap.get(name)
         if cl is None:
-            add(f"| `{name}` | ❌ 对比端缺失 | Exa 侧未取到 |")
-            core_diff += 1
+            add(f"| `{name}` | ➖ 对比端缺失 | Exa 侧未取到（不计入漂移） |")
+            core_missing += 1
             continue
         diffs, side = diff_pair(bl, cl, eq_style=(name in EQ_STYLE))
         if not diffs:
@@ -291,15 +291,15 @@ def build_report(base, cmp_snap, inst, mode, exa_fail, started):
     add("")
     add("| 插件配置 | 状态 | 差异要点 |")
     add("|:--|:--|:--|")
-    plug_total = plug_diff = 0
+    plug_total = plug_diff = plug_missing = 0
     for rel in sorted(k for k in base if k.startswith("plugins/")):
         plug_total += 1
         bl = base[rel]
         cl = cmp_snap.get(rel)
         short = rel[len("plugins/"):]
         if cl is None:
-            add(f"| `{short}` | ❌ 对比端缺失 | Exa 无此文件 |")
-            plug_diff += 1
+            add(f"| `{short}` | ➖ 对比端缺失 | Exa 无此文件（单端独有，不计入漂移） |")
+            plug_missing += 1
             continue
         diffs, side = diff_pair(bl, cl)
         if not diffs:
@@ -312,14 +312,14 @@ def build_report(base, cmp_snap, inst, mode, exa_fail, started):
     add("")
     add("| 维度 | 数值 |")
     add("|:--|:--|")
-    add(f"| 核心配置 | {len(core_names)} 件，差异 {core_diff} |")
-    add(f"| 插件配置 | {plug_total} 件，差异 {plug_diff} |")
+    add(f"| 核心配置 | {len(core_names)} 件，差异 {core_diff}（另对比端缺失 {core_missing}） |")
+    add(f"| 插件配置 | {plug_total} 件，差异 {plug_diff}（另对比端缺失 {plug_missing}） |")
     add(f"| 数据源 | 基准端{'完整' if base else '缺失'}｜对比端 {len(cmp_snap)} 件 |")
     add("")
     add("> ⚠️ 已知刻意差异（非漂移）：`config_paper-global.yml` 的 Velocity 转发段（仅测试服有代理）、"
         "`server.properties` 定位/通道项、OrzMC `im.yml` 双通道与 `default_lang`、GrimAC 生产端不部署、"
         "EaglercraftX* 仅测试服。")
-    return "\n".join(lines) + "\n", core_diff, plug_diff, plug_total
+    return "\n".join(lines) + "\n", core_diff, plug_diff, plug_total, core_missing, plug_missing
 
 
 def main():
@@ -335,7 +335,7 @@ def main():
     plugin_cfgs = [k[len("plugins/"):] for k in base if k.startswith("plugins/")]
     exa, exa_fail = ({}, "跳过（--local）") if local_only else exa_snapshot(plugin_cfgs)
 
-    report, core_diff, plug_diff, plug_total = build_report(base, exa, inst, mode, exa_fail, started)
+    report, core_diff, plug_diff, plug_total, core_missing, plug_missing = build_report(base, exa, inst, mode, exa_fail, started)
     status = "✅ SUCCESS"
     if not local_only and len(exa) < 5:
         status = "❌ FAIL(Exa 拉取异常: %d 件)" % len(exa)
@@ -350,7 +350,8 @@ def main():
           % (mode, "代理侧 Geyser-Velocity" if mode == "proxy" else "实例内 Geyser-Spigot"))
     print("基准端: %d 件配置（核心 %d + 插件 %d）" % (len(base), len([k for k in base if not k.startswith('plugins/')]), plug_total))
     print("对比端: Exaroton %d 件%s" % (len(exa), ("｜拉取失败: " + exa_fail) if exa_fail else ""))
-    print("差异: 核心 %d 件 / 插件 %d 件" % (core_diff, plug_diff))
+    print("差异: 核心 %d 件 / 插件 %d 件（另对比端缺失 核心 %d / 插件 %d，不计入漂移）"
+          % (core_diff, plug_diff, core_missing, plug_missing))
     for p in paths:
         print("报告: %s" % p)
     for n in save_notes:
